@@ -213,3 +213,112 @@ def test_bom_and_crlf_csv_matches_plain_utf8(tmp_path):
     assert bom_report["train_rows"] == 1
     assert bom_report["shared_ids"] == 1
     assert bom_report["affected_test_rows"] == 1
+
+
+def test_time_order_clean_split_passes(tmp_path):
+    header = ("source_id", "recorded_at")
+    train = write_csv(
+        tmp_path / "train.csv",
+        [("A", "2024-01-05T10:00:00"), ("B", "2024-01-06T09:00:00")],
+        header=header,
+    )
+    test = write_csv(tmp_path / "test.csv", [("C", "2024-01-07T00:00:00")], header=header)
+    report = check_split(train, test, "source_id", timestamp_column="recorded_at")
+    assert report["time_order"] == {
+        "timestamp_column": "recorded_at",
+        "latest_train_time": "2024-01-06T09:00:00",
+        "earliest_test_time": "2024-01-07T00:00:00",
+        "overlapping": False,
+        "status": "PASS",
+    }
+    assert report["status"] == "INFO"
+
+
+def test_time_order_overlap_fails(tmp_path):
+    header = ("source_id", "recorded_at")
+    train = write_csv(
+        tmp_path / "train.csv",
+        [("A", "2024-01-05T10:00:00"), ("B", "2024-01-08T09:00:00")],
+        header=header,
+    )
+    test = write_csv(tmp_path / "test.csv", [("C", "2024-01-07T00:00:00")], header=header)
+    report = check_split(train, test, "source_id", timestamp_column="recorded_at")
+    assert report["time_order"]["status"] == "FAIL"
+    assert report["time_order"]["overlapping"] is True
+    assert report["time_order"]["latest_train_time"] == "2024-01-08T09:00:00"
+    assert report["time_order"]["earliest_test_time"] == "2024-01-07T00:00:00"
+
+
+def test_time_order_equal_timestamps_overlap(tmp_path):
+    header = ("source_id", "recorded_at")
+    train = write_csv(tmp_path / "train.csv", [("A", "2024-01-07T00:00:00")], header=header)
+    test = write_csv(tmp_path / "test.csv", [("B", "2024-01-07T00:00:00")], header=header)
+    report = check_split(train, test, "source_id", timestamp_column="recorded_at")
+    assert report["time_order"]["status"] == "FAIL"
+
+
+def test_time_order_with_timezone_suffixes(tmp_path):
+    header = ("source_id", "recorded_at")
+    train = write_csv(tmp_path / "train.csv", [("A", "2024-01-06T12:00:00+02:00")], header=header)
+    test = write_csv(tmp_path / "test.csv", [("B", "2024-01-06T11:00:00Z")], header=header)
+    report = check_split(train, test, "source_id", timestamp_column="recorded_at")
+    # 12:00+02:00 is 10:00 UTC; 11:00Z is 11:00 UTC, so the split is clean.
+    assert report["time_order"]["status"] == "PASS"
+    assert report["time_order"]["latest_train_time"] == "2024-01-06T10:00:00"
+    assert report["time_order"]["earliest_test_time"] == "2024-01-06T11:00:00"
+
+
+@pytest.mark.parametrize(
+    "train_rows,test_rows",
+    [
+        ([("A", "not-a-date")], [("B", "2024-01-07")]),
+        ([("A", "2024-01-05")], [("B", "2024-13-01")]),
+        ([("A", "2024-01-05")], [("B", "2024-01-07 25:00:00")]),
+    ],
+)
+def test_invalid_timestamp_is_rejected(tmp_path, train_rows, test_rows):
+    header = ("source_id", "recorded_at")
+    train = write_csv(tmp_path / "train.csv", train_rows, header=header)
+    test = write_csv(tmp_path / "test.csv", test_rows, header=header)
+    with pytest.raises(ValueError, match="invalid timestamp"):
+        check_split(train, test, "source_id", timestamp_column="recorded_at")
+
+
+@pytest.mark.parametrize("timestamp_column", ["source_id", "feature"])
+def test_timestamp_column_must_be_unique(tmp_path, timestamp_column):
+    path = write_csv(
+        tmp_path / "data.csv",
+        [("A", "1", "2024-01-05")],
+        header=("source_id", "feature", "recorded_at"),
+    )
+    with pytest.raises(ValueError, match="Timestamp column must be unique"):
+        check_split(path, path, "source_id", ["feature"], timestamp_column=timestamp_column)
+
+
+def test_cli_timestamp_column_reports_time_order(tmp_path):
+    header = ("source_id", "recorded_at")
+    train = write_csv(tmp_path / "train.csv", [("A", "2024-01-05")], header=header)
+    test = write_csv(tmp_path / "test.csv", [("B", "2024-01-07")], header=header)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ml_failure_lab",
+            "check-split",
+            str(train),
+            str(test),
+            "--id-column",
+            "source_id",
+            "--timestamp-column",
+            "recorded_at",
+            "--json",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["time_order"]["status"] == "PASS"
+    assert report["time_order"]["latest_train_time"] == "2024-01-05T00:00:00"
+    assert report["time_order"]["earliest_test_time"] == "2024-01-07T00:00:00"
