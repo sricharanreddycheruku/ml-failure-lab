@@ -61,7 +61,7 @@ The test set has 495 majority-class records and five minority-class records. Pre
 
 ## Check your own train/test files
 
-Use `check-split` to inspect shared source IDs and exact feature rows in two CSV files. Add `--require-new-ids` when your evaluation requires new sources. The command runs locally and reports counts without printing your data values.
+Use `check-split` to inspect shared source IDs and exact feature rows in two CSV files. Add `--require-new-ids` when your evaluation requires new sources, and `--time-column` when every training record should be earlier than every test record: the report then shows the latest training time and the earliest test time, and says whether they overlap. The command runs locally and reports counts without printing your data values.
 
 ```text
 python -m ml_failure_lab check-split train.csv test.csv --id-column source_id --features measurement_a measurement_b --require-new-ids --json

@@ -197,6 +197,64 @@ def test_repeated_complete_feature_rows_are_counted(tmp_path):
     }
 
 
+def test_time_column_reports_latest_train_and_earliest_test(tmp_path):
+    header = ("source_id", "feature", "observed_at")
+    train = write_csv(
+        tmp_path / "train.csv",
+        [
+            ("train-1", "1", "2026-01-01"),
+            ("train-2", "2", "2026-03-15T12:00:00Z"),
+        ],
+        header=header,
+    )
+    test = write_csv(
+        tmp_path / "test.csv",
+        [("test-1", "3", "2026-04-01T08:00:00+02:00")],
+        header=header,
+    )
+
+    report = check_split(train, test, "source_id", ["feature"], time_column="observed_at")
+
+    assert report["time_order"]["column"] == "observed_at"
+    assert report["time_order"]["latest_train"] == "2026-03-15T12:00:00+00:00"
+    assert report["time_order"]["earliest_test"] == "2026-04-01T06:00:00+00:00"
+    assert report["time_order"]["overlapping"] is False
+
+
+def test_overlapping_time_ranges_are_reported(tmp_path):
+    header = ("source_id", "feature", "observed_at")
+    train = write_csv(tmp_path / "train.csv", [("train-1", "1", "2026-05-01")], header=header)
+    test = write_csv(tmp_path / "test.csv", [("test-1", "2", "2026-05-01")], header=header)
+
+    report = check_split(train, test, "source_id", time_column="observed_at")
+
+    assert report["time_order"]["overlapping"] is True
+    assert report["time_order"]["latest_train"] == report["time_order"]["earliest_test"]
+
+
+def test_without_a_time_column_the_report_carries_no_time_order(tmp_path):
+    path = write_csv(tmp_path / "data.csv", [("A", "1")])
+    assert check_split(path, path, "source_id")["time_order"] is None
+
+
+@pytest.mark.parametrize("contents", ["not-a-date", "2026-13-01", "2026-01-32", "31/01/2026"])
+def test_unreadable_timestamps_name_the_line(tmp_path, contents):
+    header = ("source_id", "feature", "observed_at")
+    train = write_csv(
+        tmp_path / "train.csv", [("A", "1", "2026-01-01"), ("B", "2", contents)], header=header
+    )
+    test = write_csv(tmp_path / "test.csv", [("C", "3", "2026-02-01")], header=header)
+
+    with pytest.raises(ValueError, match="unreadable timestamp .* at line 3"):
+        check_split(train, test, "source_id", time_column="observed_at")
+
+
+def test_time_column_cannot_repeat_a_checked_column(tmp_path):
+    path = write_csv(tmp_path / "data.csv", [("A", "1")])
+    with pytest.raises(ValueError, match="own column"):
+        check_split(path, path, "source_id", ["feature"], time_column="feature")
+
+
 def test_bom_and_crlf_csv_matches_plain_utf8(tmp_path):
     # A UTF-8 BOM before the header and Windows line endings must not change
     # how the first column or a non-ASCII quoted ID is read (issue #37).
