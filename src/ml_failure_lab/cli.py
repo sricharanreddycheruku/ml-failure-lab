@@ -25,6 +25,11 @@ def main(argv: list[str] | None = None) -> int:
         "--label-column",
         help="Class label column to compare across training and test splits",
     )
+    split_parser.add_argument(
+        "--normalize-features",
+        action="store_true",
+        help="Match feature rows after trimming, collapsing whitespace and ignoring case",
+    )
     split_parser.add_argument("--json", action="store_true")
     run_parser = commands.add_parser("run", help="Compare the incorrect and corrected approaches")
     run_parser.add_argument("case", choices=CASES)
@@ -46,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.require_new_ids,
                 args.time_column,
                 label_column=args.label_column,
+                normalize_features=args.normalize_features,
             )
         except (OSError, UnicodeError, csv.Error, ValueError) as error:
             parser.exit(2, f"Invalid split input: {error}\n")
@@ -60,7 +66,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Test rows with shared IDs: {result['affected_test_rows']}")
             overlap = result["exact_feature_overlap"]
             if overlap is not None:
-                print(f"Exact shared feature rows: {overlap['distinct_shared_rows']}")
+                feature_label = (
+                    "Exact shared feature rows (normalized)"
+                    if args.normalize_features
+                    else "Exact shared feature rows"
+                )
+                print(f"{feature_label}: {overlap['distinct_shared_rows']}")
                 print(f"Test rows with matching features: {overlap['affected_test_rows']}")
             if time_order is not None:
                 print(f"Latest training time: {time_order['latest_train']}")
