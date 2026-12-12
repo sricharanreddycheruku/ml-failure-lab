@@ -1,15 +1,13 @@
 name: Sync
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_run:
+    workflows: [Tests]
+    types: [requested, completed]
   issues:
     types: [opened, reopened, edited]
   issue_comment:
     types: [created]
-  workflow_run:
-    workflows: [Tests]
-    types: [requested, completed]
   schedule:
     - cron: "7,37 * * * *"
 
