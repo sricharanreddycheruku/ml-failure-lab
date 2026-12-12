@@ -535,17 +535,11 @@ def test_cli_json_and_text_report_shared_id_examples(tmp_path, test_ids, expecte
 
 def test_normalize_features_matches_rows_that_differ_only_by_case_and_spacing(tmp_path):
     header = ("source_id", "name", "city")
-    train = write_csv(
-        tmp_path / "train.csv", [("train-1", "Alice Smith ", "NYC")], header=header
-    )
-    test = write_csv(
-        tmp_path / "test.csv", [("test-1", "alice  smith", "nyc")], header=header
-    )
+    train = write_csv(tmp_path / "train.csv", [("train-1", "Alice Smith ", "NYC")], header=header)
+    test = write_csv(tmp_path / "test.csv", [("test-1", "alice  smith", "nyc")], header=header)
 
     exact = check_split(train, test, "source_id", ["name", "city"])
-    normalized = check_split(
-        train, test, "source_id", ["name", "city"], normalize_features=True
-    )
+    normalized = check_split(train, test, "source_id", ["name", "city"], normalize_features=True)
 
     assert exact["exact_feature_overlap"]["distinct_shared_rows"] == 0
     assert normalized["exact_feature_overlap"] == {
@@ -557,12 +551,8 @@ def test_normalize_features_matches_rows_that_differ_only_by_case_and_spacing(tm
 
 def test_normalize_features_does_not_match_rows_that_still_differ(tmp_path):
     header = ("source_id", "name", "city")
-    train = write_csv(
-        tmp_path / "train.csv", [("train-1", "Alice Smith", "NYC")], header=header
-    )
-    test = write_csv(
-        tmp_path / "test.csv", [("test-1", "alice smyth", "nyc")], header=header
-    )
+    train = write_csv(tmp_path / "train.csv", [("train-1", "Alice Smith", "NYC")], header=header)
+    test = write_csv(tmp_path / "test.csv", [("test-1", "alice smyth", "nyc")], header=header)
 
     report = check_split(train, test, "source_id", ["name", "city"], normalize_features=True)
 
@@ -571,12 +561,8 @@ def test_normalize_features_does_not_match_rows_that_still_differ(tmp_path):
 
 def test_cli_normalize_features_flag_is_used_in_json_and_text_output(tmp_path):
     header = ("source_id", "name", "city")
-    train = write_csv(
-        tmp_path / "train.csv", [("train-1", "Alice Smith ", "NYC")], header=header
-    )
-    test = write_csv(
-        tmp_path / "test.csv", [("test-1", "alice  smith", "nyc")], header=header
-    )
+    train = write_csv(tmp_path / "train.csv", [("train-1", "Alice Smith ", "NYC")], header=header)
+    test = write_csv(tmp_path / "test.csv", [("test-1", "alice  smith", "nyc")], header=header)
     base_args = [
         sys.executable,
         "-m",
@@ -606,4 +592,3 @@ def test_cli_normalize_features_flag_is_used_in_json_and_text_output(tmp_path):
     assert json.loads(exact.stdout)["exact_feature_overlap"]["distinct_shared_rows"] == 0
     assert json.loads(normalized.stdout)["exact_feature_overlap"]["distinct_shared_rows"] == 1
     assert "Exact shared feature rows (normalized): 1" in text.stdout
-
