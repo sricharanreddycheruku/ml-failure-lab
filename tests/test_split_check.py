@@ -531,3 +531,79 @@ def test_cli_json_and_text_report_shared_id_examples(tmp_path, test_ids, expecte
         assert lines[shared_line_index + 1] == f"Example shared IDs: {', '.join(expected)}"
     else:
         assert "Example shared IDs:" not in text_result.stdout
+
+
+def test_normalize_features_matches_rows_that_differ_only_by_case_and_spacing(tmp_path):
+    header = ("source_id", "name", "city")
+    train = write_csv(
+        tmp_path / "train.csv", [("train-1", "Alice Smith ", "NYC")], header=header
+    )
+    test = write_csv(
+        tmp_path / "test.csv", [("test-1", "alice  smith", "nyc")], header=header
+    )
+
+    exact = check_split(train, test, "source_id", ["name", "city"])
+    normalized = check_split(
+        train, test, "source_id", ["name", "city"], normalize_features=True
+    )
+
+    assert exact["exact_feature_overlap"]["distinct_shared_rows"] == 0
+    assert normalized["exact_feature_overlap"] == {
+        "distinct_shared_rows": 1,
+        "affected_test_rows": 1,
+        "matching_train_test_pairs": 1,
+    }
+
+
+def test_normalize_features_does_not_match_rows_that_still_differ(tmp_path):
+    header = ("source_id", "name", "city")
+    train = write_csv(
+        tmp_path / "train.csv", [("train-1", "Alice Smith", "NYC")], header=header
+    )
+    test = write_csv(
+        tmp_path / "test.csv", [("test-1", "alice smyth", "nyc")], header=header
+    )
+
+    report = check_split(train, test, "source_id", ["name", "city"], normalize_features=True)
+
+    assert report["exact_feature_overlap"]["distinct_shared_rows"] == 0
+
+
+def test_cli_normalize_features_flag_is_used_in_json_and_text_output(tmp_path):
+    header = ("source_id", "name", "city")
+    train = write_csv(
+        tmp_path / "train.csv", [("train-1", "Alice Smith ", "NYC")], header=header
+    )
+    test = write_csv(
+        tmp_path / "test.csv", [("test-1", "alice  smith", "nyc")], header=header
+    )
+    base_args = [
+        sys.executable,
+        "-m",
+        "ml_failure_lab",
+        "check-split",
+        str(train),
+        str(test),
+        "--id-column",
+        "source_id",
+        "--features",
+        "name",
+        "city",
+        "--json",
+    ]
+
+    exact = subprocess.run(base_args, text=True, capture_output=True, check=False)
+    normalized = subprocess.run(
+        [*base_args, "--normalize-features"], text=True, capture_output=True, check=False
+    )
+    text = subprocess.run(
+        [*base_args[:-1], "--normalize-features"], text=True, capture_output=True, check=False
+    )
+
+    assert exact.returncode == 0, exact.stderr
+    assert normalized.returncode == 0, normalized.stderr
+    assert text.returncode == 0, text.stderr
+    assert json.loads(exact.stdout)["exact_feature_overlap"]["distinct_shared_rows"] == 0
+    assert json.loads(normalized.stdout)["exact_feature_overlap"]["distinct_shared_rows"] == 1
+    assert "Exact shared feature rows (normalized): 1" in text.stdout
+
