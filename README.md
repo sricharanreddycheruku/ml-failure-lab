@@ -1,6 +1,6 @@
 # ML failure lab
 
-20 evaluation bugs that make ML scores lie. Each one runs in seconds on a CPU, shows the wrong result, the correction, and a test of the requirement.
+21 evaluation bugs that make ML scores lie. Each one runs in seconds on a CPU, shows the wrong result, the correction, and a test of the requirement.
 
 [![Tests](https://github.com/sricharanreddycheruku/ml-failure-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/sricharanreddycheruku/ml-failure-lab/actions/workflows/tests.yml)
 [![PyPI](https://img.shields.io/pypi/v/ml-failure-lab)](https://pypi.org/project/ml-failure-lab/)
@@ -123,6 +123,7 @@ See the [CSV walkthrough](docs/checking-your-split.md) for supplied examples, ex
 | [subgroup-reporting](docs/cases/subgroup-reporting.md) | Does the aggregate describe each predefined group? | Shows performance for every predefined group |
 | [source-image-split](docs/cases/source-image-split.md) | Do augmented versions of the same source image leak across the train/test split? | Keeps all versions of each source image in the same split. |
 | [different-comparison-records](docs/cases/different-comparison-records.md) | Were candidates evaluated on the same held-out records? | Aligns predictions and targets by record ID, then compares the same test set |
+| [device-cluster-bootstrap](docs/cases/device-cluster-bootstrap.md) | Does uncertainty resampling keep repeated readings from the same device together? | Resamples device IDs with replacement and carries all readings for each selected device draw |
 | [resampled-test-population](docs/cases/resampled-test-population.md) | Was the report measured on the original test population? | Retains the declared test IDs and class prevalence |
 | [unequal-batch-metrics](docs/cases/unequal-batch-metrics.md) | Does the batch mean measure accuracy over all records? | Counts correct predictions across all records |
 | [numeric-feature-order](docs/cases/numeric-feature-order.md) | Does passing a NumPy array preserve the meaning of numeric columns? | Aligns named columns to the training schema order before prediction |

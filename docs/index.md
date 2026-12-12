@@ -26,6 +26,7 @@ ml-failure-lab verify group-leakage --approach bad
 | [subgroup-reporting](cases/subgroup-reporting.md) | Does the aggregate describe each predefined group? |
 | [source-image-split](cases/source-image-split.md) | Do augmented versions of the same source image leak across the train/test split? |
 | [different-comparison-records](cases/different-comparison-records.md) | Were candidates evaluated on the same held-out records? |
+| [device-cluster-bootstrap](cases/device-cluster-bootstrap.md) | Does uncertainty resampling keep repeated readings from the same device together? |
 | [resampled-test-population](cases/resampled-test-population.md) | Was the report measured on the original test population? |
 | [unequal-batch-metrics](cases/unequal-batch-metrics.md) | Does the batch mean measure accuracy over all records? |
 | [numeric-feature-order](cases/numeric-feature-order.md) | Does passing a NumPy array preserve the meaning of numeric columns? |

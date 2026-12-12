@@ -1,4 +1,5 @@
 from ml_failure_lab.cases import (
+    device_cluster_bootstrap,
     different_comparison_records,
     feature_selection,
     fold_local_scaling,
@@ -31,6 +32,7 @@ CASES = {
     "subgroup-reporting": subgroup_reporting,
     "source-image-split": source_image_split,
     "different-comparison-records": different_comparison_records,
+    "device-cluster-bootstrap": device_cluster_bootstrap,
     "resampled-test-population": resampled_test_population,
     "unequal-batch-metrics": unequal_batch_metrics,
     "numeric-feature-order": numeric_feature_order,
