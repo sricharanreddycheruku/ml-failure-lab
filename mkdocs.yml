@@ -55,6 +55,7 @@ nav:
       - Minority recall: cases/minority-recall.md
       - Subgroup reporting: cases/subgroup-reporting.md
       - Unequal batch metrics: cases/unequal-batch-metrics.md
+      - Skipped predictions: cases/skipped-predictions.md
       - Positive class column: cases/positive-class-column.md
       - MSE broadcasting: cases/mse-broadcasting.md
       - Tuning on test: cases/tuning-on-test.md

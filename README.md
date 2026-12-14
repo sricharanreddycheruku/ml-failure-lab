@@ -1,6 +1,6 @@
 # ML failure lab
 
-20 evaluation bugs that make ML scores lie. Each one runs in seconds on a CPU, shows the wrong result, the correction, and a test of the requirement.
+21 evaluation bugs that make ML scores lie. Each one runs in seconds on a CPU, shows the wrong result, the correction, and a test of the requirement.
 
 [![Tests](https://github.com/sricharanreddycheruku/ml-failure-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/sricharanreddycheruku/ml-failure-lab/actions/workflows/tests.yml)
 [![PyPI](https://img.shields.io/pypi/v/ml-failure-lab)](https://pypi.org/project/ml-failure-lab/)
@@ -125,6 +125,7 @@ See the [CSV walkthrough](docs/checking-your-split.md) for supplied examples, ex
 | [different-comparison-records](docs/cases/different-comparison-records.md) | Were candidates evaluated on the same held-out records? | Aligns predictions and targets by record ID, then compares the same test set |
 | [resampled-test-population](docs/cases/resampled-test-population.md) | Was the report measured on the original test population? | Retains the declared test IDs and class prevalence |
 | [unequal-batch-metrics](docs/cases/unequal-batch-metrics.md) | Does the batch mean measure accuracy over all records? | Counts correct predictions across all records |
+| [skipped-predictions](docs/cases/skipped-predictions.md) | Can perfect accuracy on answered records hide the records a model skipped? | Reports coverage of the original record IDs alongside answered-record accuracy |
 | [numeric-feature-order](docs/cases/numeric-feature-order.md) | Does passing a NumPy array preserve the meaning of numeric columns? | Aligns named columns to the training schema order before prediction |
 | [future-rolling-feature](docs/cases/future-rolling-feature.md) | Was every observation in a rolling feature available at prediction time? | Averages only observations from earlier timestamps |
 | [post-outcome-feature](docs/cases/post-outcome-feature.md) | Was every input available when the prediction was made? | Filters features by their availability at each prediction |
