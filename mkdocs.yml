@@ -41,6 +41,7 @@ nav:
       - Training as test: cases/training-as-test.md
       - Future period split: cases/future-period-split.md
       - Different comparison records: cases/different-comparison-records.md
+      - Device-cluster bootstrap: cases/device-cluster-bootstrap.md
       - Resampled test population: cases/resampled-test-population.md
   - Features and preprocessing:
       - Feature selection: cases/feature-selection.md
