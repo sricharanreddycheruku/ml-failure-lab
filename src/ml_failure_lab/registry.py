@@ -1,4 +1,5 @@
 from ml_failure_lab.cases import (
+    auc_wrong_axis,
     different_comparison_records,
     duplicate_records_split,
     feature_selection,
@@ -25,6 +26,7 @@ from ml_failure_lab.cases import (
 )
 
 CASES = {
+    "auc-wrong-axis": auc_wrong_axis,
     "group-leakage": group_leakage,
     "training-as-test": training_as_test,
     "feature-selection": feature_selection,
