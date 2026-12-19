@@ -336,10 +336,14 @@ def test_time_column_reports_latest_train_and_earliest_test(tmp_path):
 
     report = check_split(train, test, "source_id", ["feature"], time_column="observed_at")
 
-    assert report["time_order"]["column"] == "observed_at"
-    assert report["time_order"]["latest_train"] == "2026-03-15T12:00:00+00:00"
-    assert report["time_order"]["earliest_test"] == "2026-04-01T06:00:00+00:00"
-    assert report["time_order"]["overlapping"] is False
+    assert report["time_order"] == {
+        "column": "observed_at",
+        "earliest_train": "2026-01-01T00:00:00+00:00",
+        "latest_train": "2026-03-15T12:00:00+00:00",
+        "earliest_test": "2026-04-01T06:00:00+00:00",
+        "latest_test": "2026-04-01T06:00:00+00:00",
+        "overlapping": False,
+    }
 
 
 def test_overlapping_time_ranges_are_reported(tmp_path):
@@ -349,8 +353,45 @@ def test_overlapping_time_ranges_are_reported(tmp_path):
 
     report = check_split(train, test, "source_id", time_column="observed_at")
 
-    assert report["time_order"]["overlapping"] is True
-    assert report["time_order"]["latest_train"] == report["time_order"]["earliest_test"]
+    assert report["time_order"] == {
+        "column": "observed_at",
+        "earliest_train": "2026-05-01T00:00:00+00:00",
+        "latest_train": "2026-05-01T00:00:00+00:00",
+        "earliest_test": "2026-05-01T00:00:00+00:00",
+        "latest_test": "2026-05-01T00:00:00+00:00",
+        "overlapping": True,
+    }
+
+
+def test_time_ranges_normalize_mixed_utc_offsets(tmp_path):
+    header = ("source_id", "observed_at")
+    train = write_csv(
+        tmp_path / "train.csv",
+        [
+            ("train-1", "2026-05-01T02:00:00+02:00"),
+            ("train-2", "2026-05-01T03:00:00+02:00"),
+        ],
+        header=header,
+    )
+    test = write_csv(
+        tmp_path / "test.csv",
+        [
+            ("test-1", "2026-05-01T03:30:00+02:00"),
+            ("test-2", "2026-05-01T04:00:00+00:00"),
+        ],
+        header=header,
+    )
+
+    report = check_split(train, test, "source_id", time_column="observed_at")
+
+    assert report["time_order"] == {
+        "column": "observed_at",
+        "earliest_train": "2026-05-01T00:00:00+00:00",
+        "latest_train": "2026-05-01T01:00:00+00:00",
+        "earliest_test": "2026-05-01T01:30:00+00:00",
+        "latest_test": "2026-05-01T04:00:00+00:00",
+        "overlapping": False,
+    }
 
 
 @pytest.mark.parametrize("as_json", [False, True])
@@ -383,8 +424,14 @@ def test_cli_exits_one_when_timestamps_tie_across_the_split(tmp_path, as_json):
     assert "Traceback" not in result.stderr
     if as_json:
         report = json.loads(result.stdout)
-        assert report["time_order"]["overlapping"] is True
-        assert report["time_order"]["latest_train"] == report["time_order"]["earliest_test"]
+        assert report["time_order"] == {
+            "column": "observed_at",
+            "earliest_train": "2026-05-01T00:00:00+00:00",
+            "latest_train": "2026-05-01T00:00:00+00:00",
+            "earliest_test": "2026-05-01T00:00:00+00:00",
+            "latest_test": "2026-05-01T00:00:00+00:00",
+            "overlapping": True,
+        }
 
 
 def test_label_distribution_reports_counts_and_rare_classes_missing_from_test(tmp_path):
