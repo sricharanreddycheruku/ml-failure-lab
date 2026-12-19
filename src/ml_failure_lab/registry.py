@@ -13,6 +13,7 @@ from ml_failure_lab.cases import (
     post_outcome_feature,
     resampled_test_population,
     restored_units,
+    skipped_predictions,
     source_image_split,
     subgroup_reporting,
     test_scaler_refit,
@@ -25,6 +26,7 @@ from ml_failure_lab.cases import (
 )
 
 CASES = {
+    "skipped-predictions": skipped_predictions,
     "group-leakage": group_leakage,
     "training-as-test": training_as_test,
     "feature-selection": feature_selection,
