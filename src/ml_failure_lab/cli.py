@@ -96,8 +96,10 @@ def main(argv: list[str] | None = None) -> int:
                 if overlap["examples"]:
                     print(f"Example shared feature rows: {json.dumps(overlap['examples'])}")
             if time_order is not None:
+                print(f"Earliest training time: {time_order['earliest_train']}")
                 print(f"Latest training time: {time_order['latest_train']}")
                 print(f"Earliest test time: {time_order['earliest_test']}")
+                print(f"Latest test time: {time_order['latest_test']}")
                 if time_order["overlapping"]:
                     print("Time order: training rows are not all earlier than test rows")
             labels = result.get("label_distribution")
