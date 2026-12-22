@@ -16,6 +16,71 @@ def write_csv(path, rows, header=("source_id", "feature")):
     return path
 
 
+def test_failed_requirements_list_every_failure_in_order(tmp_path):
+    train = write_csv(tmp_path / "train.csv", [("A", "1"), ("B", "2")])
+    test = write_csv(tmp_path / "test.csv", [("A", "1"), ("C", "3")])
+    report = check_split(
+        train,
+        test,
+        "source_id",
+        ["feature"],
+        require_new_ids=True,
+        require_new_features=True,
+    )
+    assert report["status"] == "FAIL"
+    assert report["failed_requirements"] == ["new IDs", "new feature rows"]
+
+
+def test_failed_requirements_empty_on_pass(tmp_path):
+    train = write_csv(tmp_path / "train.csv", [("A", "1"), ("B", "2")])
+    test = write_csv(tmp_path / "test.csv", [("C", "3"), ("D", "4")])
+    report = check_split(
+        train,
+        test,
+        "source_id",
+        ["feature"],
+        require_new_ids=True,
+        require_new_features=True,
+    )
+    assert report["status"] == "PASS"
+    assert report["failed_requirements"] == []
+
+
+def test_failed_requirements_empty_on_info(tmp_path):
+    train = write_csv(tmp_path / "train.csv", [("A", "1")])
+    test = write_csv(tmp_path / "test.csv", [("A", "1")])
+    report = check_split(train, test, "source_id", ["feature"])
+    assert report["status"] == "INFO"
+    assert report["failed_requirements"] == []
+
+
+def test_cli_prints_failed_requirements_after_status(tmp_path):
+    train = write_csv(tmp_path / "train.csv", [("A", "1"), ("B", "2")])
+    test = write_csv(tmp_path / "test.csv", [("A", "1"), ("C", "3")])
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ml_failure_lab",
+            "check-split",
+            str(train),
+            str(test),
+            "--id-column",
+            "source_id",
+            "--features",
+            "feature",
+            "--require-new-ids",
+            "--require-new-features",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    lines = result.stdout.splitlines()
+    assert lines[0].startswith("FAIL:")
+    assert lines[1] == "Failed: new IDs, new feature rows"
+
+
 def test_shared_ids_are_informational_unless_new_ids_are_required(tmp_path):
     train = write_csv(tmp_path / "train.csv", [("private-A", "1"), ("private-B", "2")])
     test = write_csv(tmp_path / "test.csv", [("private-A", "1"), ("private-A", "1")])

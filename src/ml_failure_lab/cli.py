@@ -74,6 +74,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result, indent=2))
         else:
             print(f"{result['status']}: {result['requirement']}")
+            if result["failed_requirements"]:
+                print(f"Failed: {', '.join(result['failed_requirements'])}")
             print(f"Shared IDs: {result['shared_ids']}")
             if result["shared_id_examples"]:
                 print(f"Example shared IDs: {', '.join(result['shared_id_examples'])}")

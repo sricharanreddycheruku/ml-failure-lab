@@ -199,16 +199,19 @@ def check_split(
         *(["time order"] if time_order else []),
         *(["all classes in both splits"] if require_all_classes else []),
     ]
-    failed = (
-        (require_new_ids and shared)
-        or (
-            require_new_features
+    failed_requirements = [
+        *(["new IDs"] if require_new_ids and shared else []),
+        *(
+            ["new feature rows"]
+            if require_new_features
             and feature_overlap is not None
             and feature_overlap["distinct_shared_rows"] > 0
-        )
-        or (time_order and time_order["overlapping"])
-        or (require_all_classes and missing_somewhere)
-    )
+            else []
+        ),
+        *(["time order"] if time_order and time_order["overlapping"] else []),
+        *(["all classes in both splits"] if require_all_classes and missing_somewhere else []),
+    ]
+    failed = bool(failed_requirements)
     report = {
         "train_rows": train_rows,
         "test_rows": test_rows,
@@ -223,6 +226,7 @@ def check_split(
         "label_distribution": label_distribution,
         "requirement": " and ".join(requirements) or "inspect only",
         "status": ("FAIL" if failed else "PASS") if requirements else "INFO",
+        "failed_requirements": failed_requirements,
         "limitation": (
             "Only the selected IDs and exact CSV feature strings are compared. "
             "Matching feature values can occur in independent records. "
