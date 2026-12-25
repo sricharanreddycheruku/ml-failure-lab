@@ -34,6 +34,8 @@ def check_predictions(
     predictions_path: Path,
     id_column: str,
     prediction_column: str,
+    *,
+    no_examples: bool = False,
 ) -> dict:
     test_ids = _read_ids(test_path, [id_column])
     test_id_set = set(test_ids)
@@ -56,14 +58,14 @@ def check_predictions(
         "coverage": coverage,
         "missing_predictions": {
             "count": len(missing),
-            "examples": missing[:5],
+            "examples": None if no_examples else missing[:5],
         },
         "extra_predictions": {
             "count": len(extra),
-            "examples": extra[:5],
+            "examples": None if no_examples else extra[:5],
         },
         "repeated_predictions": {
             "count": len(repeated),
-            "examples": repeated[:5],
+            "examples": None if no_examples else repeated[:5],
         },
     }

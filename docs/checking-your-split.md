@@ -186,3 +186,5 @@ Repeated predictions: 1
 
 Row order does not matter. The command exits 0 when every test ID has exactly one prediction and there are no extras, 1 when any ID is missing, extra, or repeated, and 2 for invalid input (missing column, blank checked value, malformed or empty CSV, or a repeated ID in the test file). Add `--json` for structured output.
 
+Add `--no-examples` to keep IDs out of CI logs or shared reports. In `--json` output, `examples` is `null` for `missing_predictions`, `extra_predictions` and `repeated_predictions`, even when the count is zero. Text output prints only the counts and omits all `Examples:` lines. Counts, coverage and exit codes are unchanged. The Python API supports `check_predictions(..., no_examples=True)`.
+
