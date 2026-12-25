@@ -8,6 +8,7 @@ from ml_failure_lab.cases import (
     future_rolling_feature,
     group_leakage,
     independent_category_encoding,
+    independent_shuffling,
     minority_recall,
     mse_broadcasting,
     numeric_feature_order,
@@ -54,4 +55,5 @@ CASES = {
     "test-tuned-threshold": test_tuned_threshold,
     "restored-units": restored_units,
     "independent-category-encoding": independent_category_encoding,
+    "independent-shuffling": independent_shuffling,
 }

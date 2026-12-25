@@ -1,6 +1,6 @@
 # ML failure lab
 
-26 evaluation bugs that make ML scores lie. Each one runs in seconds on a CPU, shows the wrong result, the correction, and a test of the requirement.
+27 evaluation bugs that make ML scores lie. Each one runs in seconds on a CPU, shows the wrong result, the correction, and a test of the requirement.
 
 [![Tests](https://github.com/sricharanreddycheruku/ml-failure-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/sricharanreddycheruku/ml-failure-lab/actions/workflows/tests.yml)
 [![PyPI](https://img.shields.io/pypi/v/ml-failure-lab)](https://pypi.org/project/ml-failure-lab/)
@@ -140,6 +140,7 @@ See the [CSV walkthrough](docs/checking-your-split.md) for supplied examples, ex
 | [skipped-predictions](docs/cases/skipped-predictions.md) | Does the reported accuracy describe the records the model skipped? | Reports coverage next to accuracy and matches predictions by record ID |
 | [auc-wrong-axis](docs/cases/auc-wrong-axis.md) | Is a ranking metric computed from a score for the positive class? | Selects the positive-class column before ranking |
 | [independent-category-encoding](docs/cases/independent-category-encoding.md) | Does independently fitting a category encoder on train and test produce consistent category mappings? | Fits OrdinalEncoder on training rows only and maps unseen categories to -1 |
+| [independent-shuffling](docs/cases/independent-shuffling.md) | Do features and labels keep their row pairing after shuffling? | Applies one shared permutation to row IDs, features, and labels |
 
 Run another case or print structured results:
 
