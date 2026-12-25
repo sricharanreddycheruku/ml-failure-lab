@@ -21,9 +21,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     split_parser.add_argument("--require-new-ids", action="store_true")
     split_parser.add_argument(
+        "--all-features",
+        action="store_true",
+        help="Compare every column except the declared ID, label and time columns",
+    )
+    split_parser.add_argument(
         "--require-new-features",
         action="store_true",
-        help="Fail when selected feature rows overlap (needs --features)",
+        help="Fail when selected feature rows overlap (needs --features or --all-features)",
     )
     split_parser.add_argument(
         "--time-column",
@@ -116,6 +121,7 @@ def main(argv: list[str] | None = None) -> int:
                 require_all_classes=args.require_all_classes,
                 require_new_features=args.require_new_features,
                 no_examples=args.no_examples,
+                all_features=args.all_features,
             )
         except (OSError, UnicodeError, csv.Error, ValueError) as error:
             parser.exit(2, f"Invalid split input: {error}\n")

@@ -53,6 +53,18 @@ def normalize_feature(value: str) -> str:
     return format(Decimal((sign, digits[:end], exponent)), "f")
 
 
+def checked_header(path: Path, reader: csv.DictReader) -> list[str]:
+    header = reader.fieldnames
+    if not header or len(header) != len(set(header)):
+        raise ValueError(f"{path.name}: CSV needs a nonempty, unique header.")
+    return header
+
+
+def read_header(path: Path) -> list[str]:
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        return checked_header(path, csv.DictReader(stream, strict=True))
+
+
 def read_rows(
     path: Path,
     columns: list[str],
@@ -85,9 +97,7 @@ def read_rows(
     latest_time = None
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream, strict=True)
-        header = reader.fieldnames
-        if not header or len(header) != len(set(header)):
-            raise ValueError(f"{path.name}: CSV needs a nonempty, unique header.")
+        header = checked_header(path, reader)
         missing = set(wanted) - set(header)
         if missing:
             raise ValueError(f"{path.name}: missing columns: {', '.join(sorted(missing))}.")
@@ -140,12 +150,25 @@ def check_split(
     require_all_classes: bool = False,
     require_new_features: bool = False,
     no_examples: bool = False,
+    all_features: bool = False,
 ) -> dict:
     features = features or []
+    if all_features:
+        if features:
+            raise ValueError("Choose either --features or --all-features.")
+        header = read_header(train_path)
+        if set(header) != set(read_header(test_path)):
+            raise ValueError("--all-features needs the same columns in both CSV files.")
+        excluded = {id_column, label_column, time_column}
+        features = [name for name in header if name not in excluded]
+        if not features:
+            raise ValueError("--all-features found no feature columns after exclusions.")
     if require_all_classes and label_column is None:
         raise ValueError("require_all_classes needs a label column.")
     if require_new_features and not features:
-        raise ValueError("require_new_features needs feature columns (--features).")
+        raise ValueError(
+            "require_new_features needs feature columns (--features or --all-features)."
+        )
     if len(features) != len(set(features)) or id_column in features:
         raise ValueError("Feature columns must be unique and must exclude the ID column.")
     if time_column is not None and (time_column == id_column or time_column in features):
@@ -202,6 +225,7 @@ def check_split(
         repeated = train_counts.keys() & test_counts.keys()
         matching_feature_rows = sum(test_counts[row] for row in repeated)
         feature_overlap = {
+            "columns": list(features),
             "distinct_shared_rows": len(repeated),
             "conflicting_label_rows": (
                 sum(

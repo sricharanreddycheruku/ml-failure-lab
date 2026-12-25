@@ -8,7 +8,17 @@ An ID identifies the source you want to hold out, such as a person, device or or
 python -m ml_failure_lab check-split train.csv test.csv --id-column source_id --features measurement_a measurement_b --require-new-ids --json
 ```
 
-The report counts shared IDs and affected test records, and lists up to five sorted shared IDs in `shared_id_examples` (printed as `Example shared IDs:` in text output when any IDs overlap). With `--features`, it also reports distinct shared feature rows, affected test rows, matching train/test pairs and up to five sorted distinct rows in `exact_feature_overlap.examples`. Each example contains the selected CSV values in the order passed to `--features`. By default, the JSON array is empty when no rows match, and text output omits the examples line. The tool does not upload data, but these values appear in local output; check them before sharing a report or log.
+The report counts shared IDs and affected test records, and lists up to five sorted shared IDs in `shared_id_examples` (printed as `Example shared IDs:` in text output when any IDs overlap). With either feature selection option, it also reports distinct shared feature rows, affected test rows, matching train/test pairs and up to five sorted distinct rows in `exact_feature_overlap.examples`. Each example contains the selected CSV values in the order listed in `exact_feature_overlap.columns`. By default, the JSON array is empty when no rows match, and text output omits the examples line. The tool does not upload data, but these values appear in local output; check them before sharing a report or log.
+
+Use `--all-features` when every column except the declared ID, label and time belongs in the comparison.
+
+```text
+python -m ml_failure_lab check-split examples/split-check/train.csv examples/split-check/test-overlap.csv --id-column source_id --all-features --require-new-features --json
+```
+
+This compares `measurement_a` and `measurement_b` in training header order, even if the test header is reordered. Both files must have the same column names. Only the columns named by `--id-column`, `--label-column` and `--time-column` are excluded. A unique row-number column makes every row look different, so use `--features` to list only the intended measurements in that case. Explicit selection preserves the order you give.
+
+The command exits 2 if you combine the two selection options, if the headers differ under `--all-features`, or if no features remain after exclusions. Both modes reject blank values in compared columns and support `--normalize-features`.
 
 Add `--no-examples` when you want to share a report without the ID or feature-row examples. In JSON, `shared_id_examples`, `near_match_ids.examples` and (when features are selected) `exact_feature_overlap.examples` are `null`, even when there are no matches. A missing feature check still has `exact_feature_overlap: null`. Text output omits the two example lines and shows only the count on the near-match line, when present. Counts, fractions, requirements, status and exit codes are unchanged. The Python API supports `check_split(..., no_examples=True)`. This is not complete anonymization: class names still appear with `--label-column`, and time bounds and input-error messages may still contain values. Review output before sharing.
 
@@ -20,7 +30,7 @@ Add `--label-column` when you want to inspect class coverage as well. The report
 python -m ml_failure_lab check-split train.csv test.csv --id-column source_id --label-column target --json
 ```
 
-With both `--features` and `--label-column`, `exact_feature_overlap.conflicting_label_rows`
+With either feature selection option and `--label-column`, `exact_feature_overlap.conflicting_label_rows`
 counts distinct shared feature rows carrying more than one label across the two
 files, including repeated rows with mixed labels. Feature keys follow
 `--normalize-features`, but labels are compared exactly, including case and spaces.
@@ -30,7 +40,7 @@ suggest a labeling problem or a missing feature, but do not prove one.
 
 ## Read the overlap percentages
 
-The report divides each `affected_test_rows` count by `test_rows`. In JSON, `affected_test_fraction` measures the share of test rows whose ID appears in training. With `--features`, `exact_feature_overlap.affected_test_fraction` measures the share whose selected feature values appear together in a training row.
+The report divides each `affected_test_rows` count by `test_rows`. In JSON, `affected_test_fraction` measures the share of test rows whose ID appears in training. With either feature selection option, `exact_feature_overlap.affected_test_fraction` measures the share whose selected feature values appear together in a training row.
 
 Each test row counts once per check, even if it matches several training rows. The same row can count toward both percentages. Text output rounds to one decimal place. If two of three test rows share a single ID with training, the command prints `Test rows with shared IDs: 2 (66.7%)`.
 
@@ -93,7 +103,7 @@ All four bounds are reported (in UTC, whatever offset the file uses) so you can 
 
 Shared IDs can be appropriate when predicting new observations of known people or devices. With `--require-new-ids`, a shared ID violates the new-source requirement and exits 1. Invalid files exit 2, including empty data, missing columns, blank checked values or malformed records.
 
-Add `--require-new-features` when you expect the selected feature rows to be disjoint across the files. A feature row in both files fails the `new feature rows` requirement even if its IDs differ. The flag needs `--features` and exits 2 without it. It uses normalized values when `--normalize-features` is also set. Combine it with `--require-new-ids` to enforce both requirements.
+Add `--require-new-features` when you expect the selected feature rows to be disjoint across the files. A feature row in both files fails the `new feature rows` requirement even if its IDs differ. The flag needs `--features` or `--all-features` and exits 2 without either. It uses normalized values when `--normalize-features` is also set. Combine it with `--require-new-ids` to enforce both requirements.
 
 With `--time-column`, training times must all be earlier than test times. Overlapping times exit 1. The report's `requirement` names the active checks. The `status` is `FAIL` if any named requirement is violated, `PASS` if all are met, and `INFO` when no requirement was requested. The exit code is 1 exactly when `status` is `FAIL`.
 
@@ -158,7 +168,7 @@ The report goes to stdout, which is why the step redirects it, and a failure mes
 
 This checks only identifiers and feature values in the columns you select. `1` and `1.0` match only with `--normalize-features`. It does not check approximate duplicates, whether labels were available at prediction time, fitted preprocessing, model selection or whether IDs were assigned correctly. Passing the selected ID requirement does not certify the whole evaluation.
 
-Both files are processed in a streaming pass. The checker retains unique IDs, exact feature-row counts, optional class counts, and time bounds rather than complete row lists; memory use therefore grows with the number of distinct checked values. Very high-cardinality files can still require substantial memory. Blank checked features must be addressed explicitly before running the check. No new dependencies are needed.
+With `--all-features`, the checker first reads both headers. It streams the data rows once in either mode. The checker retains unique IDs, exact feature-row counts, optional class counts, and time bounds rather than complete row lists; memory use therefore grows with the number of distinct checked values. Very high-cardinality files can still require substantial memory. Blank checked features must be addressed explicitly before running the check. No new dependencies are needed.
 
 `near_match_ids` warns about IDs differing only by case or surrounding spaces. Its `count` is the number of normalized IDs (after trimming spaces and folding case) found in both files with no exact spelling in common, not the number of spelling pairs, and `examples` shows up to five spelling pairs by default. An ID with an exact spelling in both files is skipped, so train `P01` with test `P01` and `p01` counts as zero here and is reported through `shared_ids` instead. This warning does not change `shared_ids`, status, or exit codes; the CLI prints a near match line only when count is above zero.
 

@@ -45,6 +45,7 @@ def test_shared_ids_are_informational_unless_new_ids_are_required(tmp_path):
     assert report["affected_test_rows"] == 2
     assert report["affected_test_fraction"] == 1.0
     assert report["exact_feature_overlap"] == {
+        "columns": ["feature"],
         "distinct_shared_rows": 1,
         "affected_test_rows": 2,
         "affected_test_fraction": 1.0,
@@ -316,6 +317,7 @@ def test_two_feature_columns_are_compared_as_complete_rows(tmp_path):
     assert report["shared_ids"] == 0
     assert report["affected_test_fraction"] == 0.0
     assert report["exact_feature_overlap"] == {
+        "columns": ["color", "size"],
         "distinct_shared_rows": 0,
         "affected_test_rows": 0,
         "affected_test_fraction": 0.0,
@@ -350,6 +352,7 @@ def test_repeated_complete_feature_rows_are_counted(tmp_path):
 
     assert report["shared_ids"] == 0
     assert report["exact_feature_overlap"] == {
+        "columns": ["color", "size"],
         "distinct_shared_rows": 1,
         "affected_test_rows": 2,
         "affected_test_fraction": 2 / 3,
@@ -377,6 +380,7 @@ def test_streamed_counts_preserve_repeated_ids_and_feature_rows_on_both_sides(tm
     assert report["affected_test_rows"] == 1
     assert report["affected_test_fraction"] == pytest.approx(1 / 3)
     assert report["exact_feature_overlap"] == {
+        "columns": ["feature"],
         "distinct_shared_rows": 2,
         "affected_test_rows": 3,
         "affected_test_fraction": 1.0,
@@ -896,6 +900,7 @@ def test_normalize_features_matches_rows_that_differ_only_by_case_and_spacing(tm
 
     assert exact["exact_feature_overlap"]["distinct_shared_rows"] == 0
     assert normalized["exact_feature_overlap"] == {
+        "columns": ["name", "city"],
         "distinct_shared_rows": 1,
         "affected_test_rows": 1,
         "affected_test_fraction": 1.0,
@@ -1432,3 +1437,74 @@ def test_no_examples_distinguishes_hidden_from_empty(tmp_path, features):
     else:
         assert default["exact_feature_overlap"] is None
     assert hidden == default
+
+
+def test_cli_all_features_uses_training_order_and_excludes_metadata(tmp_path):
+    train = write_csv(
+        tmp_path / "train.csv",
+        [("A", " Red ", "yes", "2026-01-01", "1.0")],
+        ("id", "shade", "label", "when", "amount"),
+    )
+    test = write_csv(
+        tmp_path / "test.csv",
+        [("1", "2026-02-01", "no", "red", "B")],
+        ("amount", "when", "label", "shade", "id"),
+    )
+    args = [
+        sys.executable,
+        "-m",
+        "ml_failure_lab",
+        "check-split",
+        str(train),
+        str(test),
+        "--id-column",
+        "id",
+        "--time-column",
+        "when",
+        "--label-column",
+        "label",
+        "--normalize-features",
+        "--require-new-features",
+        "--json",
+    ]
+    auto = subprocess.run([*args, "--all-features"], text=True, capture_output=True)
+    explicit = subprocess.run(
+        [*args, "--features", "shade", "amount"], text=True, capture_output=True
+    )
+    assert auto.returncode == explicit.returncode == 1
+    assert json.loads(auto.stdout) == json.loads(explicit.stdout)
+    overlap = json.loads(auto.stdout)["exact_feature_overlap"]
+    assert overlap["columns"] == ["shade", "amount"]
+    assert overlap["examples"] == [["red", "1"]]
+
+
+@pytest.mark.parametrize(
+    "train_header,test_header,flags,error",
+    [
+        (("id", "x"), ("id", "x"), ["--features", "x"], "--features"),
+        (("id",), ("id",), [], "no feature columns"),
+        (("id", "x"), ("id", "x", "y"), [], "same columns"),
+        (("id", "x", "y"), ("id", "x"), [], "same columns"),
+    ],
+)
+def test_cli_all_features_invalid_input(tmp_path, train_header, test_header, flags, error):
+    train = write_csv(tmp_path / "train.csv", [train_header], train_header)
+    test = write_csv(tmp_path / "test.csv", [test_header], test_header)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ml_failure_lab",
+            "check-split",
+            str(train),
+            str(test),
+            "--id-column",
+            "id",
+            "--all-features",
+            *flags,
+        ],
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode == 2
+    assert error in result.stderr
