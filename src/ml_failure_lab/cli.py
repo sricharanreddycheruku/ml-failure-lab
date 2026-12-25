@@ -1,6 +1,7 @@
 import argparse
 import csv
 import json
+import sys
 from pathlib import Path
 
 from ml_failure_lab.registry import CASES
@@ -76,6 +77,16 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, UnicodeError, csv.Error, ValueError) as error:
             parser.exit(2, f"Invalid split input: {error}\n")
         time_order = result["time_order"]
+        if time_order is not None:
+            without = time_order["values_without_offset"]
+            without_total = without["train"] + without["test"]
+            rows_total = result["train_rows"] + result["test_rows"]
+            if 0 < without_total < rows_total:
+                print(
+                    f"Warning: {without['train']} training and {without['test']} test time values "
+                    "have no UTC offset and were read as UTC, while others have one.",
+                    file=sys.stderr,
+                )
         if args.json:
             print(json.dumps(result, indent=2))
         else:

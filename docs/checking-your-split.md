@@ -97,6 +97,8 @@ Add `--require-new-features` when you expect the selected feature rows to be dis
 
 With `--time-column`, training times must all be earlier than test times. Overlapping times exit 1. The report's `requirement` names the active checks. The `status` is `FAIL` if any named requirement is violated, `PASS` if all are met, and `INFO` when no requirement was requested. The exit code is 1 exactly when `status` is `FAIL`.
 
+A time value without an offset (including a date-only value) is read as UTC. `time_order.values_without_offset` counts these values separately for `train` and `test`. When the two files together contain values with and without offsets, `check-split` prints one `Warning:` line with both counts to standard error, because local times and offset times may differ by hours. Parsed times, `overlapping`, `status` and exit codes are unchanged.
+
 Matching feature values are informational by default. Two independent records can have identical measurements, so their presence is not proof of leakage. Conversely, changed or augmented versions can have different values while sharing a source. ID quality matters.
 
 ## After a FAIL
