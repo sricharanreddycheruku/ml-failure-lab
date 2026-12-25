@@ -209,3 +209,89 @@ def test_repeated_test_id_exits_two(tmp_path: Path) -> None:
             ]
         )
     assert exc.value.code == 2
+
+
+def test_no_examples_json_omits_ids_and_preserves_counts(tmp_path: Path, capsys) -> None:
+    test_csv = _write_csv(tmp_path / "test.csv", "id,label\nPAT-1,0\nPAT-2,1\nPAT-3,0\n")
+    preds_csv = _write_csv(tmp_path / "preds.csv", "id,pred\nPAT-1,0\nPAT-1,1\nEXT-9,0\n")
+
+    exit_code = main(
+        [
+            "check-predictions",
+            str(test_csv),
+            str(preds_csv),
+            "--id-column",
+            "id",
+            "--prediction-column",
+            "pred",
+            "--no-examples",
+            "--json",
+        ]
+    )
+    assert exit_code == 1
+    raw = capsys.readouterr().out
+    for sensitive_id in ("PAT-1", "PAT-2", "PAT-3", "EXT-9"):
+        assert sensitive_id not in raw
+    report = json.loads(raw)
+    assert report["test_rows"] == 3
+    assert report["prediction_rows"] == 3
+    assert math.isclose(report["coverage"], 1 / 3, rel_tol=1e-5, abs_tol=1e-5)
+    assert report["missing_predictions"] == {"count": 2, "examples": None}
+    assert report["extra_predictions"] == {"count": 1, "examples": None}
+    assert report["repeated_predictions"] == {"count": 1, "examples": None}
+
+
+def test_no_examples_json_sets_null_when_counts_are_zero(tmp_path: Path, capsys) -> None:
+    test_csv = _write_csv(tmp_path / "test.csv", "id,label\nPAT-1,0\nPAT-2,1\n")
+    preds_csv = _write_csv(tmp_path / "preds.csv", "id,pred\nPAT-2,1\nPAT-1,0\n")
+
+    exit_code = main(
+        [
+            "check-predictions",
+            str(test_csv),
+            str(preds_csv),
+            "--id-column",
+            "id",
+            "--prediction-column",
+            "pred",
+            "--no-examples",
+            "--json",
+        ]
+    )
+    assert exit_code == 0
+    raw = capsys.readouterr().out
+    for sensitive_id in ("PAT-1", "PAT-2"):
+        assert sensitive_id not in raw
+    report = json.loads(raw)
+    assert report["missing_predictions"] == {"count": 0, "examples": None}
+    assert report["extra_predictions"] == {"count": 0, "examples": None}
+    assert report["repeated_predictions"] == {"count": 0, "examples": None}
+
+
+def test_no_examples_text_omits_examples_lines_and_ids(tmp_path: Path, capsys) -> None:
+    test_csv = _write_csv(tmp_path / "test.csv", "id,label\nPAT-1,0\nPAT-2,1\nPAT-3,0\n")
+    preds_csv = _write_csv(tmp_path / "preds.csv", "id,pred\nPAT-1,0\nPAT-1,1\nEXT-9,0\n")
+
+    exit_code = main(
+        [
+            "check-predictions",
+            str(test_csv),
+            str(preds_csv),
+            "--id-column",
+            "id",
+            "--prediction-column",
+            "pred",
+            "--no-examples",
+        ]
+    )
+    assert exit_code == 1
+    output = capsys.readouterr().out
+    assert "Test rows: 3" in output
+    assert "Prediction rows: 3" in output
+    assert "Coverage: 33.3%" in output
+    assert "Missing predictions: 2" in output
+    assert "Extra predictions: 1" in output
+    assert "Repeated predictions: 1" in output
+    assert "Examples:" not in output
+    for sensitive_id in ("PAT-1", "PAT-2", "PAT-3", "EXT-9"):
+        assert sensitive_id not in output

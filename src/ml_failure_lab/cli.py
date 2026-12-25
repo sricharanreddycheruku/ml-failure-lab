@@ -61,6 +61,11 @@ def main(argv: list[str] | None = None) -> int:
     prediction_parser.add_argument("predictions", type=Path)
     prediction_parser.add_argument("--id-column", required=True)
     prediction_parser.add_argument("--prediction-column", required=True)
+    prediction_parser.add_argument(
+        "--no-examples",
+        action="store_true",
+        help="Omit missing, extra and repeated ID examples from the report",
+    )
     prediction_parser.add_argument("--json", action="store_true")
     run_parser = commands.add_parser("run", help="Compare the incorrect and corrected approaches")
     run_parser.add_argument("case", choices=CASES)
@@ -79,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.predictions,
                 args.id_column,
                 args.prediction_column,
+                no_examples=args.no_examples,
             )
         except (OSError, UnicodeError, csv.Error, ValueError) as error:
             parser.exit(2, f"Invalid input: {error}\n")
