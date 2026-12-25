@@ -421,6 +421,68 @@ def test_overlapping_time_ranges_are_reported(tmp_path):
     assert report["time_order"]["latest_train"] == report["time_order"]["earliest_test"]
 
 
+def _offset_report(tmp_path, train_times, test_times):
+    header = ("source_id", "feature", "observed_at")
+    train = write_csv(
+        tmp_path / "train.csv",
+        [(f"train-{i}", "1", value) for i, value in enumerate(train_times)],
+        header=header,
+    )
+    test = write_csv(
+        tmp_path / "test.csv",
+        [(f"test-{i}", "2", value) for i, value in enumerate(test_times)],
+        header=header,
+    )
+    report = check_split(train, test, "source_id", time_column="observed_at")
+    return train, test, report["time_order"]["values_without_offset"]
+
+
+@pytest.mark.parametrize(
+    ("train_times", "test_times", "expected"),
+    [
+        (["2026-01-01T00:00:00Z"], ["2026-02-01T00:00:00+02:00"], {"train": 0, "test": 0}),
+        (["2026-01-01T00:00:00"], ["2026-02-01T09:30:00"], {"train": 1, "test": 1}),
+        (["2026-01-01"], ["2026-02-01T00:00:00Z"], {"train": 1, "test": 0}),
+        (
+            ["2026-01-01T00:00:00", "2026-01-02T00:00:00-05:00"],
+            ["2026-02-01T00:00:00Z"],
+            {"train": 1, "test": 0},
+        ),
+    ],
+)
+def test_time_order_counts_values_without_an_offset(tmp_path, train_times, test_times, expected):
+    _, _, counts = _offset_report(tmp_path, train_times, test_times)
+    assert counts == expected
+
+
+@pytest.mark.parametrize(
+    ("train_times", "test_times", "warns"),
+    [
+        (["2026-01-01T00:00:00Z"], ["2026-02-01T00:00:00+02:00"], False),
+        (["2026-01-01T00:00:00"], ["2026-02-01T09:30:00"], False),
+        (["2026-01-01T00:00:00", "2026-01-02T00:00:00Z"], ["2026-02-01T00:00:00Z"], True),
+        (["2026-01-01T00:00:00Z"], ["2026-02-01T09:30:00"], True),
+    ],
+)
+def test_cli_warns_only_when_offsets_are_mixed_across_the_files(
+    tmp_path, train_times, test_times, warns
+):
+    train, test, _ = _offset_report(tmp_path, train_times, test_times)
+    result = subprocess.run(
+        [
+            sys.executable, "-m", "ml_failure_lab", "check-split", str(train), str(test),
+            "--id-column", "source_id", "--time-column", "observed_at", "--json",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert ("have no UTC offset" in result.stderr) is warns
+    assert result.stderr.count("Warning:") == int(warns)
+    json.loads(result.stdout)
+
+
 @pytest.mark.parametrize("as_json", [False, True])
 def test_cli_exits_one_when_timestamps_tie_across_the_split(tmp_path, as_json):
     header = ("source_id", "feature", "observed_at")
@@ -1228,6 +1290,7 @@ def test_cli_prints_all_four_bounds_in_text_and_json(tmp_path):
         "earliest_test",
         "latest_test",
         "overlapping",
+        "values_without_offset",
     }
     assert order["latest_test"] == "2026-04-01T00:00:00+00:00"
 

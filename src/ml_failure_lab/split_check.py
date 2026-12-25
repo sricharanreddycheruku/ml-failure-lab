@@ -53,6 +53,12 @@ def normalize_feature(value: str) -> str:
     return format(Decimal((sign, digits[:end], exponent)), "f")
 
 
+def lacks_offset(value: str) -> bool:
+    """True when a readable timestamp carries no UTC offset; a date-only value has none."""
+    text = value.strip()
+    return len(text) == 10 or datetime.fromisoformat(text.replace("Z", "+00:00")).tzinfo is None
+
+
 def read_rows(
     path: Path,
     columns: list[str],
@@ -68,6 +74,7 @@ def read_rows(
     datetime | None,
     datetime | None,
     dict[tuple[str, ...], set[str]],
+    int,
 ]:
     """Stream IDs, feature/label counts and associations, and time bounds."""
     wanted = [
@@ -83,6 +90,7 @@ def read_rows(
     row_count = 0
     earliest_time = None
     latest_time = None
+    without_offset = 0
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream, strict=True)
         header = reader.fieldnames
@@ -112,6 +120,7 @@ def read_rows(
                 label_counts[row[label_column]] += 1
             if time_column:
                 moment = parse_timestamp(path, line, row[time_column])
+                without_offset += lacks_offset(row[time_column])
                 earliest_time = moment if earliest_time is None else min(earliest_time, moment)
                 latest_time = moment if latest_time is None else max(latest_time, moment)
         if not row_count:
@@ -125,6 +134,7 @@ def read_rows(
         latest_time,
         earliest_time,
         feature_labels,
+        without_offset,
     )
 
 
@@ -162,6 +172,7 @@ def check_split(
         latest_train,
         earliest_train,
         train_feature_labels,
+        train_without_offset,
     ) = read_rows(train_path, columns, time_column, label_column, normalize_features)
     (
         test_rows,
@@ -172,6 +183,7 @@ def check_split(
         latest_test,
         earliest_test,
         test_feature_labels,
+        test_without_offset,
     ) = read_rows(test_path, columns, time_column, label_column, normalize_features)
     shared = train_ids & test_ids
     train_by_norm: dict[str, list[str]] = {}
@@ -229,6 +241,9 @@ def check_split(
             "earliest_test": earliest_test.isoformat(),
             "latest_test": latest_test.isoformat(),
             "overlapping": latest_train >= earliest_test,
+            # Values without an offset are read as UTC, so these counts show
+            # how much of the time order rests on that assumption.
+            "values_without_offset": {"train": train_without_offset, "test": test_without_offset},
         }
     label_distribution = None
     if label_column is not None:
