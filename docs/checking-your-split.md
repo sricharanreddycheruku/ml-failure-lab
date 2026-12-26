@@ -93,9 +93,12 @@ Latest training time: 2026-01-04T00:00:00+00:00
 Earliest test time: 2026-01-03T00:00:00+00:00
 Latest test time: 2026-01-05T00:00:00+00:00
 Time order: training rows are not all earlier than test rows
+Test rows at or before the latest training time: 1 (50.0%)
 ```
 
 `Time order` checks whether every training record precedes every test record. The test period starts on January 3, while training continues through January 4.
+
+In JSON, `time_order.affected_test_rows` counts test rows at or before `latest_train`, including ties after converting timestamps to UTC. `time_order.affected_test_fraction` divides that count by all test rows. Here the January 3 row counts and the January 5 row does not, so the report shows 1 of 2 rows (50.0%). With no overlap, both values are zero and the text report omits this line.
 
 All four bounds are reported (in UTC, whatever offset the file uses) so you can tell two different problems apart: here the periods interleave, but if the test period sat entirely inside the training one, `earliest_test` and `latest_test` would both fall between `earliest_train` and `latest_train`, which needs a different fix than a one-day touch.
 

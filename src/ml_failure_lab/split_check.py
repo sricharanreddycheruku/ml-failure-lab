@@ -71,6 +71,8 @@ def read_rows(
     time_column: str | None = None,
     label_column: str | None = None,
     normalize_features: bool = False,
+    *,
+    train_cutoff: datetime | None = None,
 ) -> tuple[
     int,
     set[str],
@@ -80,8 +82,9 @@ def read_rows(
     datetime | None,
     datetime | None,
     dict[tuple[str, ...], set[str]],
+    int,
 ]:
-    """Stream IDs, feature/label counts and associations, and time bounds."""
+    """Stream IDs, feature/label counts and associations, time bounds and cutoff hits."""
     wanted = [
         *columns,
         *([time_column] if time_column else []),
@@ -95,6 +98,7 @@ def read_rows(
     row_count = 0
     earliest_time = None
     latest_time = None
+    rows_at_or_before_cutoff = 0
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream, strict=True)
         header = checked_header(path, reader)
@@ -122,6 +126,8 @@ def read_rows(
                 label_counts[row[label_column]] += 1
             if time_column:
                 moment = parse_timestamp(path, line, row[time_column])
+                if train_cutoff is not None and moment <= train_cutoff:
+                    rows_at_or_before_cutoff += 1
                 earliest_time = moment if earliest_time is None else min(earliest_time, moment)
                 latest_time = moment if latest_time is None else max(latest_time, moment)
         if not row_count:
@@ -135,6 +141,7 @@ def read_rows(
         latest_time,
         earliest_time,
         feature_labels,
+        rows_at_or_before_cutoff,
     )
 
 
@@ -185,6 +192,7 @@ def check_split(
         latest_train,
         earliest_train,
         train_feature_labels,
+        _,
     ) = read_rows(train_path, columns, time_column, label_column, normalize_features)
     (
         test_rows,
@@ -195,7 +203,10 @@ def check_split(
         latest_test,
         earliest_test,
         test_feature_labels,
-    ) = read_rows(test_path, columns, time_column, label_column, normalize_features)
+        time_overlap_rows,
+    ) = read_rows(
+        test_path, columns, time_column, label_column, normalize_features, train_cutoff=latest_train
+    )
     shared = train_ids & test_ids
     train_by_norm: dict[str, list[str]] = {}
     for identifier in train_ids:
@@ -253,6 +264,8 @@ def check_split(
             "earliest_test": earliest_test.isoformat(),
             "latest_test": latest_test.isoformat(),
             "overlapping": latest_train >= earliest_test,
+            "affected_test_rows": time_overlap_rows,
+            "affected_test_fraction": time_overlap_rows / test_rows,
         }
     label_distribution = None
     if label_column is not None:

@@ -175,6 +175,11 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Latest test time: {time_order['latest_test']}")
                 if time_order["overlapping"]:
                     print("Time order: training rows are not all earlier than test rows")
+                    print(
+                        "Test rows at or before the latest training time: "
+                        f"{time_order['affected_test_rows']} "
+                        f"({time_order['affected_test_fraction']:.1%})"
+                    )
             labels = result.get("label_distribution")
             if labels is not None:
                 print(f"Label column: {labels['column']}")
