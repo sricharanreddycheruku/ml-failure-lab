@@ -414,6 +414,29 @@ def test_time_column_reports_latest_train_and_earliest_test(tmp_path):
     assert report["time_order"]["overlapping"] is False
 
 
+def test_time_overlap_counts_test_rows_by_instant(tmp_path):
+    header = ("source_id", "observed_at")
+    train = write_csv(
+        tmp_path / "train.csv",
+        [("train-1", "2026-05-01T12:00:00Z"), ("train-2", "2026-05-01T09:00:00Z")],
+        header=header,
+    )
+    test = write_csv(
+        tmp_path / "test.csv",
+        [
+            ("test-1", "2026-05-01T11:00:00-02:00"),  # 13:00 UTC, after training
+            ("test-2", "2026-05-01T14:00:00+02:00"),  # exactly the cutoff
+            ("test-2", "2026-05-01T08:00:00Z"),  # before the first training row
+        ],
+        header=header,
+    )
+
+    report = check_split(train, test, "source_id", time_column="observed_at")
+
+    assert report["time_order"]["affected_test_rows"] == 2
+    assert report["time_order"]["affected_test_fraction"] == 2 / 3
+
+
 def test_overlapping_time_ranges_are_reported(tmp_path):
     header = ("source_id", "feature", "observed_at")
     train = write_csv(tmp_path / "train.csv", [("train-1", "1", "2026-05-01")], header=header)
@@ -457,6 +480,10 @@ def test_cli_exits_one_when_timestamps_tie_across_the_split(tmp_path, as_json):
         report = json.loads(result.stdout)
         assert report["time_order"]["overlapping"] is True
         assert report["time_order"]["latest_train"] == report["time_order"]["earliest_test"]
+        assert report["time_order"]["affected_test_rows"] == 1
+        assert report["time_order"]["affected_test_fraction"] == 1.0
+    else:
+        assert "Test rows at or before the latest training time: 1 (100.0%)" in result.stdout
 
 
 def test_label_distribution_reports_counts_and_rare_classes_missing_from_test(tmp_path):
@@ -1160,6 +1187,8 @@ def test_time_order_reports_all_four_bounds(tmp_path):
     assert order["earliest_test"] == "2026-04-01T06:00:00+00:00"  # the +02:00 offset, in UTC
     assert order["latest_test"] == "2026-05-01T00:00:00+00:00"
     assert order["overlapping"] is False
+    assert order["affected_test_rows"] == 0
+    assert order["affected_test_fraction"] == 0.0
 
 
 def test_time_order_reports_all_four_bounds_when_overlapping(tmp_path):
@@ -1180,6 +1209,8 @@ def test_time_order_reports_all_four_bounds_when_overlapping(tmp_path):
     # The test period sits entirely inside the training period: the new keys
     # are what tell that apart from a one-day touch.
     assert order["overlapping"] is True
+    assert order["affected_test_rows"] == 2
+    assert order["affected_test_fraction"] == 1.0
     assert order["earliest_train"] == "2026-01-01T00:00:00+00:00"
     assert order["latest_train"] == "2026-06-01T00:00:00+00:00"
     assert order["earliest_test"] == "2026-03-01T00:00:00+00:00"
@@ -1221,6 +1252,7 @@ def test_cli_prints_all_four_bounds_in_text_and_json(tmp_path):
     assert "Latest training time: 2026-02-01T00:00:00+00:00" in text.stdout
     assert "Earliest test time: 2026-03-01T00:00:00+00:00" in text.stdout
     assert "Latest test time: 2026-04-01T00:00:00+00:00" in text.stdout
+    assert "Test rows at or before the latest training time" not in text.stdout
 
     as_json = subprocess.run(
         [sys.executable, "-m", "ml_failure_lab", *base, "--json"], capture_output=True, text=True
@@ -1233,6 +1265,8 @@ def test_cli_prints_all_four_bounds_in_text_and_json(tmp_path):
         "earliest_test",
         "latest_test",
         "overlapping",
+        "affected_test_rows",
+        "affected_test_fraction",
     }
     assert order["latest_test"] == "2026-04-01T00:00:00+00:00"
 
