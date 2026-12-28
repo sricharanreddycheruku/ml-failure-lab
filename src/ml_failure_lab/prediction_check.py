@@ -1,6 +1,7 @@
 """Match a predictions CSV to test rows by ID."""
 
 import csv
+import math
 from collections import Counter
 from pathlib import Path
 
@@ -33,6 +34,13 @@ def _read_rows(path: Path, columns: list[str], delimiter: str = ",") -> list[lis
     return rows
 
 
+def _is_finite_float(raw: str) -> bool:
+    try:
+        return math.isfinite(float(raw.strip()))
+    except (ValueError, OverflowError):
+        return False
+
+
 def check_predictions(
     test_path: Path,
     predictions_path: Path,
@@ -40,6 +48,7 @@ def check_predictions(
     prediction_column: str,
     *,
     label_column: str | None = None,
+    require_finite_predictions: bool = False,
     no_examples: bool = False,
     delimiter: str = ",",
 ) -> dict:
@@ -81,6 +90,14 @@ def check_predictions(
             "examples": None if no_examples else mismatched[:5],
         }
 
+    invalid_predictions = None
+    if require_finite_predictions:
+        invalid = sorted({row[0] for row in prediction_rows if not _is_finite_float(row[1])})
+        invalid_predictions = {
+            "count": len(invalid),
+            "examples": None if no_examples else invalid[:5],
+        }
+
     return {
         "test_rows": len(test_ids),
         "prediction_rows": len(prediction_ids),
@@ -98,4 +115,5 @@ def check_predictions(
             "examples": None if no_examples else repeated[:5],
         },
         "label_mismatches": label_mismatches,
+        "invalid_predictions": invalid_predictions,
     }

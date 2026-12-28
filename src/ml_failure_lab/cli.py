@@ -84,6 +84,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Column holding the true label in both files; report rows whose labels differ",
     )
     prediction_parser.add_argument(
+        "--require-finite-predictions",
+        action="store_true",
+        help="Report prediction values that are not finite numbers",
+    )
+    prediction_parser.add_argument(
         "--no-examples",
         action="store_true",
         help="Omit missing, extra and repeated ID examples from the report",
@@ -110,6 +115,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.id_column,
                 args.prediction_column,
                 label_column=args.label_column,
+                require_finite_predictions=args.require_finite_predictions,
                 no_examples=args.no_examples,
                 delimiter="\t" if args.delimiter == "tab" else args.delimiter,
             )
@@ -138,9 +144,16 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Label mismatches: {mismatches['count']}")
                 if mismatches["examples"]:
                     print(f"  Examples: {', '.join(mismatches['examples'])}")
+            invalid = result["invalid_predictions"]
+            if invalid is not None:
+                print(f"Invalid predictions: {invalid['count']}")
+                if invalid["examples"]:
+                    print(f"  Examples: {', '.join(invalid['examples'])}")
         mismatch_count = (result["label_mismatches"] or {"count": 0})["count"]
+        invalid_count = (result["invalid_predictions"] or {"count": 0})["count"]
         if (
             mismatch_count == 0
+            and invalid_count == 0
             and result["missing_predictions"]["count"] == 0
             and result["extra_predictions"]["count"] == 0
             and result["repeated_predictions"]["count"] == 0

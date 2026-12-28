@@ -458,3 +458,184 @@ def test_invalid_prediction_delimiter_exits_two(tmp_path, capsys, delimiter):
     error = capsys.readouterr().err
     assert "delimiter" in error
     assert "Traceback" not in error
+
+
+def test_require_finite_predictions_flags_non_finite_and_text_values(tmp_path, capsys):
+    import json
+
+    test = tmp_path / "test.csv"
+    preds = tmp_path / "preds.csv"
+    test.write_text(
+        "id,label\n"
+        "id_ok_neg,0\n"
+        "id_ok_exp,1\n"
+        "id_nan,0\n"
+        "id_cap_nan,1\n"
+        "id_inf,0\n"
+        "id_ninf,1\n"
+        "id_overflow,0\n"
+        "id_text,1\n",
+        encoding="utf-8",
+    )
+    preds.write_text(
+        "id,pred\n"
+        "id_ok_neg, -3.5 \n"
+        "id_ok_exp,2.5E+3\n"
+        "id_nan,nan\n"
+        "id_cap_nan,NaN\n"
+        "id_inf,inf\n"
+        "id_ninf,-inf\n"
+        "id_overflow,1e999\n"
+        "id_text,cat\n",
+        encoding="utf-8",
+    )
+
+    exit_code = main(
+        [
+            "check-predictions",
+            str(test),
+            str(preds),
+            "--id-column",
+            "id",
+            "--prediction-column",
+            "pred",
+            "--require-finite-predictions",
+            "--json",
+        ]
+    )
+    assert exit_code == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["coverage"] == 1.0
+    assert payload["missing_predictions"]["count"] == 0
+    assert payload["extra_predictions"]["count"] == 0
+    assert payload["repeated_predictions"]["count"] == 0
+    assert payload["invalid_predictions"] == {
+        "count": 6,
+        "examples": ["id_cap_nan", "id_inf", "id_nan", "id_ninf", "id_overflow"],
+    }
+
+
+def test_require_finite_predictions_valid_numbers_exit_zero_and_default_omits(tmp_path, capsys):
+    import json
+
+    test = tmp_path / "test.csv"
+    preds_ok = tmp_path / "preds_ok.csv"
+    preds_text = tmp_path / "preds_text.csv"
+    test.write_text("id,label\na,0\nb,1\nc,0\nd,1\n", encoding="utf-8")
+    preds_ok.write_text("id,pred\na,-3.5\nb,1e-5\nc,0\nd,2.5E+3\n", encoding="utf-8")
+    preds_text.write_text("id,pred\na,cat\nb,dog\nc,nan\nd,inf\n", encoding="utf-8")
+
+    exit_ok = main(
+        [
+            "check-predictions",
+            str(test),
+            str(preds_ok),
+            "--id-column",
+            "id",
+            "--prediction-column",
+            "pred",
+            "--require-finite-predictions",
+            "--json",
+        ]
+    )
+    assert exit_ok == 0
+    payload_ok = json.loads(capsys.readouterr().out)
+    assert payload_ok["invalid_predictions"] == {"count": 0, "examples": []}
+
+    exit_default = main(
+        [
+            "check-predictions",
+            str(test),
+            str(preds_text),
+            "--id-column",
+            "id",
+            "--prediction-column",
+            "pred",
+            "--json",
+        ]
+    )
+    assert exit_default == 0
+    payload_default = json.loads(capsys.readouterr().out)
+    assert payload_default["invalid_predictions"] is None
+
+
+def test_require_finite_predictions_counts_repeated_once_includes_extra_and_text_mode(
+    tmp_path, capsys
+):
+    import json
+
+    test = tmp_path / "test.csv"
+    preds = tmp_path / "preds.csv"
+    test.write_text("id,label\na1,0\nb2,1\n", encoding="utf-8")
+    preds.write_text("id,pred\na1,nan\na1,inf\nb2,0.5\nextra_bad,cat\n", encoding="utf-8")
+
+    exit_text = main(
+        [
+            "check-predictions",
+            str(test),
+            str(preds),
+            "--id-column",
+            "id",
+            "--prediction-column",
+            "pred",
+            "--require-finite-predictions",
+        ]
+    )
+    assert exit_text == 1
+    out = capsys.readouterr().out
+    assert "Invalid predictions: 2" in out
+    assert "  Examples: a1, extra_bad" in out
+    assert "Coverage: 100.0%" in out
+
+    exit_no_ex = main(
+        [
+            "check-predictions",
+            str(test),
+            str(preds),
+            "--id-column",
+            "id",
+            "--prediction-column",
+            "pred",
+            "--require-finite-predictions",
+            "--no-examples",
+            "--json",
+        ]
+    )
+    assert exit_no_ex == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["coverage"] == 1.0
+    assert payload["invalid_predictions"] == {"count": 2, "examples": None}
+
+    exit_no_ex_text = main(
+        [
+            "check-predictions",
+            str(test),
+            str(preds),
+            "--id-column",
+            "id",
+            "--prediction-column",
+            "pred",
+            "--require-finite-predictions",
+            "--no-examples",
+        ]
+    )
+    assert exit_no_ex_text == 1
+    out_no_ex = capsys.readouterr().out
+    assert "Invalid predictions: 2" in out_no_ex
+    assert "Examples:" not in out_no_ex
+
+
+def test_require_finite_predictions_api(tmp_path):
+    from ml_failure_lab.prediction_check import check_predictions
+
+    test = tmp_path / "test.csv"
+    preds = tmp_path / "preds.csv"
+    test.write_text("id\nx\ny\n", encoding="utf-8")
+    preds.write_text("id,pred\nx,nan\ny,0.25\n", encoding="utf-8")
+
+    default_res = check_predictions(test, preds, "id", "pred")
+    assert default_res["invalid_predictions"] is None
+
+    strict_res = check_predictions(test, preds, "id", "pred", require_finite_predictions=True)
+    assert strict_res["coverage"] == 1.0
+    assert strict_res["invalid_predictions"] == {"count": 1, "examples": ["x"]}
