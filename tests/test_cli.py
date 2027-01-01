@@ -4,6 +4,7 @@ import sys
 
 import pytest
 
+from ml_failure_lab.cli import main
 from ml_failure_lab.registry import CASES
 
 
@@ -23,10 +24,11 @@ def test_list_exposes_actual_runnable_cases():
 
 
 @pytest.mark.parametrize("name", CASES)
-def test_json_runs_real_experiment_and_preserves_interpretation(name):
-    result = cli("run", name, "--json")
-    assert result.returncode == 0, result.stderr
-    payload = json.loads(result.stdout)
+def test_json_runs_real_experiment_and_preserves_interpretation(name, capsys):
+    assert main(["run", name, "--json"]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    payload = json.loads(captured.out)
     assert payload["case"] == name
     assert payload["measurements"]
     assert payload["requirement"]
@@ -35,13 +37,13 @@ def test_json_runs_real_experiment_and_preserves_interpretation(name):
 
 
 @pytest.mark.parametrize("name", CASES)
-def test_verify_exit_code_exposes_failure_then_correction(name):
-    bad = cli("verify", name, "--approach", "bad")
-    fixed = cli("verify", name, "--approach", "fixed")
-    assert bad.returncode == 1
-    assert bad.stdout.startswith("FAIL:")
-    assert fixed.returncode == 0, fixed.stderr
-    assert fixed.stdout.startswith("PASS:")
+def test_verify_exit_code_exposes_failure_then_correction(name, capsys):
+    assert main(["verify", name, "--approach", "bad"]) == 1
+    bad_out = capsys.readouterr().out
+    assert bad_out.startswith("FAIL:")
+    assert main(["verify", name, "--approach", "fixed"]) == 0
+    fixed_out = capsys.readouterr().out
+    assert fixed_out.startswith("PASS:")
 
 
 def test_unknown_case_reports_available_choices():

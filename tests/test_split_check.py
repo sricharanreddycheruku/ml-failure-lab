@@ -1,10 +1,12 @@
 import csv
 import json
+import os
 import subprocess
 import sys
 
 import pytest
 
+from ml_failure_lab.cli import main
 from ml_failure_lab.split_check import check_split, normalize_feature
 
 
@@ -45,6 +47,8 @@ def test_shared_ids_are_informational_unless_new_ids_are_required(tmp_path):
     assert report["affected_test_rows"] == 2
     assert report["affected_test_fraction"] == 1.0
     assert report["exact_feature_overlap"] == {
+        "columns": ["feature"],
+        "round_decimals": None,
         "distinct_shared_rows": 1,
         "affected_test_rows": 2,
         "affected_test_fraction": 1.0,
@@ -95,7 +99,7 @@ def test_valid_multiline_fields_are_supported(tmp_path):
         ("source_id,feature\nA\n", "malformed"),
         ("source_id,feature\nA,1,extra\n", "malformed"),
         ('source_id,feature\n"A\nB",1\nC,2,extra\n', "malformed CSV record at line 4"),
-        ('source_id,feature\n"A\nB",1\nC, \n', "blank checked value at line 4"),
+        ('source_id,feature\n"A\nB",1\nC, \n', 'blank checked value at line 4 in column "feature"'),
     ],
 )
 def test_invalid_input_is_not_reported_as_clean(tmp_path, contents, match):
@@ -104,6 +108,23 @@ def test_invalid_input_is_not_reported_as_clean(tmp_path, contents, match):
     test = write_csv(tmp_path / "test.csv", [("B", "1")])
     with pytest.raises(ValueError, match=match):
         check_split(train, test, "source_id", ["feature"])
+
+
+@pytest.mark.parametrize("column", ["source_id", "feature", "observed_at", "label"])
+def test_first_blank_checked_column_is_named(tmp_path, column):
+    header = ("source_id", "feature", "observed_at", "label")
+    valid_row = ("A", "1", "2026-05-01T00:00:00Z", "positive")
+    first_blank = header.index(column)
+    invalid_row = valid_row[:first_blank] + (" ",) * (len(header) - first_blank)
+    train = write_csv(tmp_path / "train.csv", [invalid_row], header)
+    test = write_csv(tmp_path / "test.csv", [valid_row], header)
+
+    with pytest.raises(ValueError) as error:
+        check_split(
+            train, test, "source_id", ["feature"], time_column="observed_at", label_column="label"
+        )
+
+    assert str(error.value) == f'train.csv: blank checked value at line 2 in column "{column}".'
 
 
 @pytest.mark.parametrize("features", [None, ["feature"]])
@@ -292,6 +313,39 @@ def test_cli_invalid_csv_exits_two_without_traceback(tmp_path):
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.parametrize("invalid_side", ["train", "test"])
+@pytest.mark.parametrize(
+    "invalid_contents", [None, b"source_id,feature\nA,\xff\n"], ids=["missing", "invalid-utf8"]
+)
+def test_cli_unreadable_split_input_exits_two(tmp_path, invalid_side, invalid_contents):
+    valid = write_csv(tmp_path / "valid.csv", [("B", "1")])
+    invalid = tmp_path / "invalid.csv"
+    if invalid_contents is not None:
+        invalid.write_bytes(invalid_contents)
+    train, test = (invalid, valid) if invalid_side == "train" else (valid, invalid)
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ml_failure_lab",
+            "check-split",
+            str(train),
+            str(test),
+            "--id-column",
+            "source_id",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert result.stderr.startswith("Invalid split input:")
+    assert "Traceback" not in result.stderr
+    assert result.stdout == ""
+
+
 def test_two_feature_columns_are_compared_as_complete_rows(tmp_path):
     header = ("source_id", "color", "size")
     train = write_csv(
@@ -316,6 +370,8 @@ def test_two_feature_columns_are_compared_as_complete_rows(tmp_path):
     assert report["shared_ids"] == 0
     assert report["affected_test_fraction"] == 0.0
     assert report["exact_feature_overlap"] == {
+        "columns": ["color", "size"],
+        "round_decimals": None,
         "distinct_shared_rows": 0,
         "affected_test_rows": 0,
         "affected_test_fraction": 0.0,
@@ -350,6 +406,8 @@ def test_repeated_complete_feature_rows_are_counted(tmp_path):
 
     assert report["shared_ids"] == 0
     assert report["exact_feature_overlap"] == {
+        "columns": ["color", "size"],
+        "round_decimals": None,
         "distinct_shared_rows": 1,
         "affected_test_rows": 2,
         "affected_test_fraction": 2 / 3,
@@ -377,6 +435,8 @@ def test_streamed_counts_preserve_repeated_ids_and_feature_rows_on_both_sides(tm
     assert report["affected_test_rows"] == 1
     assert report["affected_test_fraction"] == pytest.approx(1 / 3)
     assert report["exact_feature_overlap"] == {
+        "columns": ["feature"],
+        "round_decimals": None,
         "distinct_shared_rows": 2,
         "affected_test_rows": 3,
         "affected_test_fraction": 1.0,
@@ -408,6 +468,29 @@ def test_time_column_reports_latest_train_and_earliest_test(tmp_path):
     assert report["time_order"]["latest_train"] == "2026-03-15T12:00:00+00:00"
     assert report["time_order"]["earliest_test"] == "2026-04-01T06:00:00+00:00"
     assert report["time_order"]["overlapping"] is False
+
+
+def test_time_overlap_counts_test_rows_by_instant(tmp_path):
+    header = ("source_id", "observed_at")
+    train = write_csv(
+        tmp_path / "train.csv",
+        [("train-1", "2026-05-01T12:00:00Z"), ("train-2", "2026-05-01T09:00:00Z")],
+        header=header,
+    )
+    test = write_csv(
+        tmp_path / "test.csv",
+        [
+            ("test-1", "2026-05-01T11:00:00-02:00"),  # 13:00 UTC, after training
+            ("test-2", "2026-05-01T14:00:00+02:00"),  # exactly the cutoff
+            ("test-2", "2026-05-01T08:00:00Z"),  # before the first training row
+        ],
+        header=header,
+    )
+
+    report = check_split(train, test, "source_id", time_column="observed_at")
+
+    assert report["time_order"]["affected_test_rows"] == 2
+    assert report["time_order"]["affected_test_fraction"] == 2 / 3
 
 
 def test_overlapping_time_ranges_are_reported(tmp_path):
@@ -470,8 +553,17 @@ def test_cli_warns_only_when_offsets_are_mixed_across_the_files(
     train, test, _ = _offset_report(tmp_path, train_times, test_times)
     result = subprocess.run(
         [
-            sys.executable, "-m", "ml_failure_lab", "check-split", str(train), str(test),
-            "--id-column", "source_id", "--time-column", "observed_at", "--json",
+            sys.executable,
+            "-m",
+            "ml_failure_lab",
+            "check-split",
+            str(train),
+            str(test),
+            "--id-column",
+            "source_id",
+            "--time-column",
+            "observed_at",
+            "--json",
         ],
         text=True,
         capture_output=True,
@@ -515,6 +607,10 @@ def test_cli_exits_one_when_timestamps_tie_across_the_split(tmp_path, as_json):
         report = json.loads(result.stdout)
         assert report["time_order"]["overlapping"] is True
         assert report["time_order"]["latest_train"] == report["time_order"]["earliest_test"]
+        assert report["time_order"]["affected_test_rows"] == 1
+        assert report["time_order"]["affected_test_fraction"] == 1.0
+    else:
+        assert "Test rows at or before the latest training time: 1 (100.0%)" in result.stdout
 
 
 def test_label_distribution_reports_counts_and_rare_classes_missing_from_test(tmp_path):
@@ -958,6 +1054,8 @@ def test_normalize_features_matches_rows_that_differ_only_by_case_and_spacing(tm
 
     assert exact["exact_feature_overlap"]["distinct_shared_rows"] == 0
     assert normalized["exact_feature_overlap"] == {
+        "columns": ["name", "city"],
+        "round_decimals": None,
         "distinct_shared_rows": 1,
         "affected_test_rows": 1,
         "affected_test_fraction": 1.0,
@@ -1197,6 +1295,85 @@ def test_timestamp_outside_utc_range_reports_csv_location(tmp_path, stamp):
         check_split(train, test, "id", time_column="time")
 
 
+@pytest.mark.parametrize(
+    ("test_time", "minimum", "gap_seconds", "status"),
+    [
+        ("2026-05-03T01:00:00Z", 2.0, 176400.0, "PASS"),
+        ("2026-05-02T14:00:00+02:00", 1.5, 129600.0, "PASS"),
+        ("2026-05-02T11:59:59Z", 1.5, 129599.0, "FAIL"),
+        ("2026-05-01T02:00:00+02:00", 0.0, 0.0, "FAIL"),
+        ("2026-04-30T23:59:59Z", 0.0, -1.0, "FAIL"),
+    ],
+)
+def test_minimum_time_gap(tmp_path, test_time, minimum, gap_seconds, status):
+    header = ("source_id", "observed_at")
+    train = write_csv(tmp_path / "train.csv", [("t", "2026-05-01T00:00:00Z")], header=header)
+    test = write_csv(tmp_path / "test.csv", [("s", test_time)], header=header)
+
+    result = check_split(train, test, "source_id", time_column="observed_at", min_gap_days=minimum)
+    order = result["time_order"]
+
+    assert order["gap_seconds"] == gap_seconds
+    assert order["min_gap_days"] == minimum
+    assert order["overlapping"] is (gap_seconds <= 0)
+    assert order["affected_test_rows"] == int(gap_seconds <= 0)
+    assert result["status"] == status
+    assert result["requirement"] == f"time order and minimum time gap of {minimum} days"
+
+
+@pytest.mark.parametrize("value", ["-1", "nan", "inf", "-inf"])
+def test_cli_rejects_invalid_minimum_time_gap(value, capsys):
+    from ml_failure_lab.cli import main
+
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "check-split",
+                "train.csv",
+                "test.csv",
+                "--id-column=source_id",
+                "--time-column=observed_at",
+                f"--min-gap-days={value}",
+            ]
+        )
+    assert exc.value.code == 2
+    assert "--min-gap-days must be finite and nonnegative" in capsys.readouterr().err
+
+
+def test_cli_requires_time_column_for_minimum_gap(capsys):
+    from ml_failure_lab.cli import main
+
+    with pytest.raises(SystemExit) as exc:
+        main(["check-split", "train.csv", "test.csv", "--id-column=source_id", "--min-gap-days=0"])
+    assert exc.value.code == 2
+    assert "--min-gap-days needs --time-column" in capsys.readouterr().err
+
+
+def test_cli_reports_minimum_time_gap_in_text_and_json(tmp_path, capsys):
+    from ml_failure_lab.cli import main
+
+    header = ("source_id", "observed_at")
+    train = write_csv(tmp_path / "train.csv", [("t", "2026-05-01")], header=header)
+    test = write_csv(tmp_path / "test.csv", [("s", "2026-05-02")], header=header)
+    args = [
+        "check-split",
+        str(train),
+        str(test),
+        "--id-column=source_id",
+        "--time-column=observed_at",
+        "--min-gap-days=1.5",
+    ]
+
+    assert main(args) == 1
+    assert "Time gap: 86400.0 seconds (minimum 1.5 days)" in capsys.readouterr().out
+    assert main([*args, "--json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["time_order"]["gap_seconds"] == 86400.0
+    assert report["time_order"]["min_gap_days"] == 1.5
+    assert report["time_order"]["overlapping"] is False
+    assert report["status"] == "FAIL"
+
+
 def test_time_order_reports_all_four_bounds(tmp_path):
     header = ("source_id", "feature", "observed_at")
     train = write_csv(
@@ -1217,6 +1394,8 @@ def test_time_order_reports_all_four_bounds(tmp_path):
     assert order["earliest_test"] == "2026-04-01T06:00:00+00:00"  # the +02:00 offset, in UTC
     assert order["latest_test"] == "2026-05-01T00:00:00+00:00"
     assert order["overlapping"] is False
+    assert order["affected_test_rows"] == 0
+    assert order["affected_test_fraction"] == 0.0
 
 
 def test_time_order_reports_all_four_bounds_when_overlapping(tmp_path):
@@ -1237,6 +1416,8 @@ def test_time_order_reports_all_four_bounds_when_overlapping(tmp_path):
     # The test period sits entirely inside the training period: the new keys
     # are what tell that apart from a one-day touch.
     assert order["overlapping"] is True
+    assert order["affected_test_rows"] == 2
+    assert order["affected_test_fraction"] == 1.0
     assert order["earliest_train"] == "2026-01-01T00:00:00+00:00"
     assert order["latest_train"] == "2026-06-01T00:00:00+00:00"
     assert order["earliest_test"] == "2026-03-01T00:00:00+00:00"
@@ -1278,6 +1459,7 @@ def test_cli_prints_all_four_bounds_in_text_and_json(tmp_path):
     assert "Latest training time: 2026-02-01T00:00:00+00:00" in text.stdout
     assert "Earliest test time: 2026-03-01T00:00:00+00:00" in text.stdout
     assert "Latest test time: 2026-04-01T00:00:00+00:00" in text.stdout
+    assert "Test rows at or before the latest training time" not in text.stdout
 
     as_json = subprocess.run(
         [sys.executable, "-m", "ml_failure_lab", *base, "--json"], capture_output=True, text=True
@@ -1291,8 +1473,16 @@ def test_cli_prints_all_four_bounds_in_text_and_json(tmp_path):
         "latest_test",
         "overlapping",
         "values_without_offset",
+        "gap_seconds",
+        "min_gap_days",
+        "affected_test_rows",
+        "affected_test_fraction",
     }
     assert order["latest_test"] == "2026-04-01T00:00:00+00:00"
+
+    assert order["min_gap_days"] is None
+    assert order["gap_seconds"] == 2419200.0
+    assert "Time gap:" not in text.stdout
 
     # without --time-column none of the four bounds is printed
     no_time = subprocess.run(
@@ -1495,3 +1685,356 @@ def test_no_examples_distinguishes_hidden_from_empty(tmp_path, features):
     else:
         assert default["exact_feature_overlap"] is None
     assert hidden == default
+
+
+def test_cli_all_features_uses_training_order_and_excludes_metadata(tmp_path):
+    train = write_csv(
+        tmp_path / "train.csv",
+        [("A", " Red ", "yes", "2026-01-01", "1.0")],
+        ("id", "shade", "label", "when", "amount"),
+    )
+    test = write_csv(
+        tmp_path / "test.csv",
+        [("1", "2026-02-01", "no", "red", "B")],
+        ("amount", "when", "label", "shade", "id"),
+    )
+    args = [
+        sys.executable,
+        "-m",
+        "ml_failure_lab",
+        "check-split",
+        str(train),
+        str(test),
+        "--id-column",
+        "id",
+        "--time-column",
+        "when",
+        "--label-column",
+        "label",
+        "--normalize-features",
+        "--require-new-features",
+        "--json",
+    ]
+    auto = subprocess.run([*args, "--all-features"], text=True, capture_output=True)
+    explicit = subprocess.run(
+        [*args, "--features", "shade", "amount"], text=True, capture_output=True
+    )
+    assert auto.returncode == explicit.returncode == 1
+    assert json.loads(auto.stdout) == json.loads(explicit.stdout)
+    overlap = json.loads(auto.stdout)["exact_feature_overlap"]
+    assert overlap["columns"] == ["shade", "amount"]
+    assert overlap["examples"] == [["red", "1"]]
+
+
+@pytest.mark.parametrize(
+    "train_header,test_header,flags,error",
+    [
+        (("id", "x"), ("id", "x"), ["--features", "x"], "--features"),
+        (("id",), ("id",), [], "no feature columns"),
+        (("id", "x"), ("id", "x", "y"), [], "same columns"),
+        (("id", "x", "y"), ("id", "x"), [], "same columns"),
+    ],
+)
+def test_cli_all_features_invalid_input(tmp_path, train_header, test_header, flags, error):
+    train = write_csv(tmp_path / "train.csv", [train_header], train_header)
+    test = write_csv(tmp_path / "test.csv", [test_header], test_header)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ml_failure_lab",
+            "check-split",
+            str(train),
+            str(test),
+            "--id-column",
+            "id",
+            "--all-features",
+            *flags,
+        ],
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode == 2
+    assert error in result.stderr
+
+
+def test_round_decimals_matches_only_after_rounding(tmp_path):
+    train = write_csv(tmp_path / "train.csv", [("train-1", "0.5")])
+    test = write_csv(tmp_path / "test.csv", [("test-1", "0.50001")])
+    plain = check_split(train, test, "source_id", ["feature"], normalize_features=True)
+    rounded = check_split(
+        train,
+        test,
+        "source_id",
+        ["feature"],
+        normalize_features=True,
+        round_decimals=2,
+    )
+    assert plain["exact_feature_overlap"]["distinct_shared_rows"] == 0
+    assert plain["exact_feature_overlap"]["round_decimals"] is None
+    assert rounded["exact_feature_overlap"]["distinct_shared_rows"] == 1
+    assert rounded["exact_feature_overlap"]["round_decimals"] == 2
+
+
+def test_round_decimals_close_pair_rounds_apart_half_even():
+    assert normalize_feature("0.5049", 2) == "0.5"
+    assert normalize_feature("0.5051", 2) == "0.51"
+
+
+def test_round_decimals_negative_near_zero_and_large_exponent():
+    assert normalize_feature("-0.001", 2) == "0"
+    assert normalize_feature("1e10000", 2) == normalize_feature("1e10000")
+    assert normalize_feature("1e100", 2) == normalize_feature("1e100")
+    assert normalize_feature("1e-2000", 2) == "0"
+    assert normalize_feature("nan", 2) == "nan"
+    assert normalize_feature("inf", 2) == "inf"
+    assert normalize_feature("Hello", 2) == "hello"
+
+
+def test_round_decimals_invalid_inputs_exit_2(tmp_path):
+    train = write_csv(tmp_path / "train.csv", [("train-1", "0.5")])
+    test = write_csv(tmp_path / "test.csv", [("test-1", "0.5")])
+    base = [
+        sys.executable,
+        "-m",
+        "ml_failure_lab",
+        "check-split",
+        str(train),
+        str(test),
+        "--id-column",
+        "source_id",
+    ]
+    cases = [
+        [
+            *base,
+            "--features",
+            "feature",
+            "--normalize-features",
+            "--round-decimals",
+            "-1",
+        ],
+        [*base, "--features", "feature", "--round-decimals", "2"],
+        [*base, "--normalize-features", "--round-decimals", "2"],
+    ]
+    for args in cases:
+        result = subprocess.run(args, text=True, capture_output=True, check=False)
+        assert result.returncode == 2, result.stdout + result.stderr
+    ok = subprocess.run(
+        [
+            *base,
+            "--features",
+            "feature",
+            "--normalize-features",
+            "--round-decimals",
+            "2",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert ok.returncode == 0, ok.stderr
+    assert "rounded to 2 decimals" in ok.stdout
+
+
+@pytest.mark.parametrize("delimiter,cli_value", [("\t", "tab"), (";", ";")])
+def test_delimited_split_includes_headers_and_quoted_feature(
+    tmp_path, capsys, delimiter, cli_value
+):
+    train = tmp_path / "train.txt"
+    test = tmp_path / "test.txt"
+    feature = f"left{delimiter}right"
+    train.write_text(f'id{delimiter}feature\nA{delimiter}"{feature}"\n', encoding="utf-8")
+    test.write_text(f'feature{delimiter}id\n"{feature}"{delimiter}B\n', encoding="utf-8")
+
+    report = check_split(train, test, "id", all_features=True, delimiter=delimiter)
+    assert report["shared_ids"] == 0
+    assert report["exact_feature_overlap"]["columns"] == ["feature"]
+    assert report["exact_feature_overlap"]["examples"] == [[feature]]
+    code = main(
+        [
+            "check-split",
+            str(train),
+            str(test),
+            "--id-column",
+            "id",
+            "--all-features",
+            "--delimiter",
+            cli_value,
+            "--json",
+        ]
+    )
+    assert code == 0
+    assert json.loads(capsys.readouterr().out) == report
+
+
+@pytest.mark.parametrize("delimiter", ["", "ab", '"', "\r", "\n"])
+def test_invalid_split_delimiter_exits_two(tmp_path, capsys, delimiter):
+    train = write_csv(tmp_path / "train.csv", [("A", "1")])
+    test = write_csv(tmp_path / "test.csv", [("B", "2")])
+    with pytest.raises(ValueError, match="delimiter"):
+        check_split(train, test, "source_id", delimiter=delimiter)
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "check-split",
+                str(train),
+                str(test),
+                "--id-column",
+                "source_id",
+                "--delimiter",
+                delimiter,
+            ]
+        )
+    assert exc.value.code == 2
+    error = capsys.readouterr().err
+    assert "delimiter" in error
+    assert "Traceback" not in error
+
+
+def test_check_split_unicode_report_survives_cp1252_stdout(tmp_path):
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONUTF8"}
+    env["PYTHONIOENCODING"] = "cp1252"
+    label_header = ("source_id", "feature", "label")
+    label_train = write_csv(tmp_path / "train_label.csv", [("A", "1", "ok")], label_header)
+    label_test = write_csv(tmp_path / "test_label.csv", [("B", "2", "\u732b")], label_header)
+    label_run = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ml_failure_lab",
+            "check-split",
+            str(label_train),
+            str(label_test),
+            "--id-column",
+            "source_id",
+            "--label-column",
+            "label",
+            "--require-new-ids",
+        ],
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    label_out = label_run.stdout.decode("cp1252")
+    label_err = label_run.stderr.decode("cp1252", errors="replace")
+    assert label_run.returncode == 0, label_err
+    assert "Traceback" not in label_err
+    assert "Classes missing from training:" in label_out
+    assert "\\u732b" in label_out
+
+    id_train = write_csv(tmp_path / "train_id.csv", [("\u732b", "1")])
+    id_test = write_csv(tmp_path / "test_id.csv", [("\u732b", "1")])
+    id_run = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ml_failure_lab",
+            "check-split",
+            str(id_train),
+            str(id_test),
+            "--id-column",
+            "source_id",
+            "--require-new-ids",
+        ],
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    id_out = id_run.stdout.decode("cp1252")
+    id_err = id_run.stderr.decode("cp1252", errors="replace")
+    assert id_run.returncode == 1, id_err
+    assert "Traceback" not in id_err
+    assert "Example shared IDs: \\u732b" in id_out
+    assert "Disjoint IDs do not rule out other leakage" in id_out
+
+
+def test_group_overlap_is_per_column_and_independent_of_record_ids(tmp_path, capsys):
+    header = ("id", "site", "device", "reading")
+    train = write_csv(
+        tmp_path / "train.csv", [("a", "A", "01", "3"), ("b", "B", "02", "4")], header
+    )
+    test = write_csv(
+        tmp_path / "test.csv",
+        [("c", "B", "2", "3"), ("d", "B", "01 ", "7"), ("e", "A", "03", "8")],
+        header,
+    )
+    assert check_split(train, test, "id")["group_overlap"] is None
+    report = check_split(train, test, "id", group_columns=["site", "device"])
+    assert report["status"] == "INFO"
+    assert report["shared_ids"] == report["affected_test_rows"] == 0
+    assert report["group_overlap"] == {
+        "site": {"shared_values": 2, "affected_test_rows": 3, "examples": ["A", "B"]},
+        "device": {"shared_values": 0, "affected_test_rows": 0, "examples": []},
+    }
+    args = ["check-split", str(train), str(test), "--id-column", "id", "--group-columns"]
+    assert main([*args, "site", "device", "--require-new-ids"]) == 0
+    text = capsys.readouterr().out
+    assert "site: 2 shared values, 3 affected test rows" in text
+    assert "device: 0 shared values, 0 affected test rows" in text
+    assert main([*args, "device", "--require-new-groups"]) == 0
+    capsys.readouterr()
+    assert main([*args, "device", "site", "--require-new-groups", "--json"]) == 1
+    failed = json.loads(capsys.readouterr().out)
+    assert failed["status"] == "FAIL"
+    assert failed["group_overlap"] == report["group_overlap"]
+    assert main([*args, "site", "--no-examples", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["group_overlap"]["site"]["examples"] is None
+
+
+def test_group_examples_are_sorted_limited_and_optional(tmp_path):
+    header = ("id", "device", "feature")
+    rows = [(str(i), name, "1") for i, name in enumerate("FEDCBA")]
+    train = write_csv(tmp_path / "train.csv", rows, header)
+    test = write_csv(tmp_path / "test.csv", [*rows, ("other", "G", "1")], header)
+    report = check_split(train, test, "id", group_columns=["device"])
+    assert report["group_overlap"]["device"] == {
+        "shared_values": 6,
+        "affected_test_rows": 6,
+        "examples": list("ABCDE"),
+    }
+    hidden = check_split(
+        train, test, "id", group_columns=["device"], all_features=True, no_examples=True
+    )
+    assert hidden["group_overlap"]["device"]["examples"] is None
+    assert hidden["exact_feature_overlap"]["columns"] == ["feature"]
+    assert hidden["exact_feature_overlap"]["affected_test_rows"] == 7
+
+
+def test_feature_normalization_does_not_change_group_values(tmp_path):
+    header = ("id", "device", "reading")
+    train = write_csv(tmp_path / "train.csv", [("a", "01", "1.0")], header)
+    test = write_csv(tmp_path / "test.csv", [("b", "1", "1")], header)
+    report = check_split(
+        train,
+        test,
+        "id",
+        all_features=True,
+        normalize_features=True,
+        group_columns=["device"],
+        require_new_groups=True,
+    )
+    assert report["group_overlap"]["device"]["shared_values"] == 0
+    assert report["exact_feature_overlap"]["affected_test_rows"] == 1
+    assert report["status"] == "PASS"
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--require-new-groups"],
+        ["--group-columns", "device", "device"],
+        ["--group-columns", "device", "--group-columns", "device"],
+        ["--group-columns", "id"],
+        ["--group-columns", "device", "--features", "device"],
+        ["--group-columns", "device", "--time-column", "device"],
+        ["--group-columns", "device", "--label-column", "device"],
+        ["--group-columns", "unknown"],
+        ["--group-columns", "blank"],
+        ["--group-columns", " "],
+    ],
+)
+def test_invalid_groups_are_input_errors(tmp_path, options):
+    path = write_csv(tmp_path / "split.csv", [("1", "2026-01-01", "  ")], ("id", "device", "blank"))
+    with pytest.raises(SystemExit) as exc:
+        main(["check-split", str(path), str(path), "--id-column", "id", *options])
+    assert exc.value.code == 2

@@ -16,6 +16,10 @@ def doc_text(name):
     return (DOCS / f"{name}.md").read_text(encoding="utf-8")
 
 
+STATUS = re.compile(r"^((?:PASS|FAIL): .+)$", re.M)
+WITH_STATUS = [name for name in CASES if STATUS.search(doc_text(name))]
+
+
 def numbers(value, found):
     if isinstance(value, bool):
         return
@@ -40,9 +44,14 @@ def test_documented_commands_behave_as_described(name, capsys):
     capsys.readouterr()
 
 
-@pytest.mark.parametrize("name", CASES)
+def test_status_line_check_covers_at_least_one_case():
+    assert WITH_STATUS
+
+
+@pytest.mark.parametrize("name", WITH_STATUS)
 def test_documented_status_lines_are_real_output(name, capsys):
-    lines = re.findall(r"^((?:PASS|FAIL): .+)$", doc_text(name), re.M)
+    lines = STATUS.findall(doc_text(name))
+    assert lines
     for line in lines:
         approach = "bad" if line.startswith("FAIL") else "fixed"
         main(["verify", name, "--approach", approach])

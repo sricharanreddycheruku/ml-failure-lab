@@ -1,0 +1,4 @@
+source_id,pred,label
+device-05,common,common
+device-05,rare,rare
+device-07,common,common
