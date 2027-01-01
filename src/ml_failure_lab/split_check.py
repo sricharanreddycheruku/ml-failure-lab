@@ -61,6 +61,12 @@ def normalize_feature(value: str, round_decimals: int | None = None) -> str:
     return format(Decimal((sign, digits[:end], exponent)), "f")
 
 
+def lacks_offset(value: str) -> bool:
+    """True when a readable timestamp carries no UTC offset; a date-only value has none."""
+    text = value.strip()
+    return len(text) == 10 or datetime.fromisoformat(text.replace("Z", "+00:00")).tzinfo is None
+
+
 def checked_header(path: Path, reader: csv.DictReader) -> list[str]:
     header = reader.fieldnames
     if not header or len(header) != len(set(header)):
@@ -95,6 +101,7 @@ def read_rows(
     dict[tuple[str, ...], set[str]],
     int,
     dict[str, Counter[str]],
+    int,
 ]:
     """Stream IDs, group counts, features, labels, time bounds and cutoff hits."""
     group_counts = {column: Counter() for column in group_columns or []}
@@ -112,6 +119,7 @@ def read_rows(
     row_count = 0
     earliest_time = None
     latest_time = None
+    without_offset = 0
     rows_at_or_before_cutoff = 0
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream, delimiter=delimiter, strict=True)
@@ -149,6 +157,7 @@ def read_rows(
                 moment = parse_timestamp(path, line, row[time_column])
                 if train_cutoff is not None and moment <= train_cutoff:
                     rows_at_or_before_cutoff += 1
+                without_offset += lacks_offset(row[time_column])
                 earliest_time = moment if earliest_time is None else min(earliest_time, moment)
                 latest_time = moment if latest_time is None else max(latest_time, moment)
         if not row_count:
@@ -164,6 +173,7 @@ def read_rows(
         feature_labels,
         rows_at_or_before_cutoff,
         group_counts,
+        without_offset,
     )
 
 
@@ -241,6 +251,7 @@ def check_split(
         train_feature_labels,
         _,
         train_groups,
+        train_without_offset,
     ) = read_rows(
         train_path,
         columns,
@@ -262,6 +273,7 @@ def check_split(
         test_feature_labels,
         time_overlap_rows,
         test_groups,
+        test_without_offset,
     ) = read_rows(
         test_path,
         columns,
@@ -342,6 +354,9 @@ def check_split(
             "earliest_test": earliest_test.isoformat(),
             "latest_test": latest_test.isoformat(),
             "overlapping": latest_train >= earliest_test,
+            # Values without an offset are read as UTC, so these counts show
+            # how much of the time order rests on that assumption.
+            "values_without_offset": {"train": train_without_offset, "test": test_without_offset},
             "gap_seconds": gap_seconds,
             "min_gap_days": min_gap_days,
             "affected_test_rows": time_overlap_rows,
