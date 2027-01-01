@@ -54,6 +54,19 @@ Without `--label-column`, this value is `null` and the text line is omitted.
 Conflicts are informational: they do not change the status or exit code. They can
 suggest a labeling problem or a missing feature, but do not prove one.
 
+With both a label and selected features, check `label_copy_columns` in the JSON
+report. For example, if `approved` is always `yes` for label `1` and `no` for
+label `0` across both files, the column alone reveals the label. The check
+requires a one-to-one mapping, at least two classes and more rows than classes.
+Feature values follow `--normalize-features` and `--round-decimals`. Labels
+are compared exactly.
+
+An empty list means no match. Without a label or without features the field is
+`null`. The text report warns only for a nonempty list. Check where the column
+came from and whether it was available at prediction time. A perfect match in
+a small sample can happen by chance and does not prove leakage. The warning
+leaves the status and exit code unchanged.
+
 ## Check more than one grouping
 
 Two measurements can have different record IDs but come from the same device or site. Keep the ID check and add the other columns you want to inspect.

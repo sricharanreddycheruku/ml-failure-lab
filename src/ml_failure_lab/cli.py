@@ -276,6 +276,8 @@ def main(argv: list[str] | None = None) -> int:
                     "Classes missing from training: "
                     + json.dumps(labels["missing_in_train"], ensure_ascii=False)
                 )
+            if copies := result["label_copy_columns"]:
+                print(f"Warning: possible label copies in {json.dumps(copies, ensure_ascii=False)}")
             print(result["limitation"])
         return int(result["status"] == "FAIL")
     if args.command == "list":

@@ -613,6 +613,65 @@ def test_cli_exits_one_when_timestamps_tie_across_the_split(tmp_path, as_json):
         assert "Test rows at or before the latest training time: 1 (100.0%)" in result.stdout
 
 
+def test_label_copy_columns_check_both_splits_and_both_directions(tmp_path):
+    header = ("id", "code", "unique", "constant", "almost", "flipped", "label")
+    train = write_csv(
+        tmp_path / "train.csv",
+        [("1", "yes", "a", "x", "y", "a", "1"), ("2", "no", "b", "x", "n", "b", "0")],
+        header,
+    )
+    test = write_csv(
+        tmp_path / "test.csv",
+        [("3", "yes", "c", "x", "n", "b", "1"), ("4", "no", "d", "x", "n", "a", "0")],
+        header,
+    )
+    report = check_split(train, test, "id", all_features=True, label_column="label")
+    assert report["label_copy_columns"] == ["code"]
+    assert report["status"] == "INFO"
+    assert check_split(train, test, "id", ["code"])["label_copy_columns"] is None
+    assert check_split(train, test, "id", label_column="label")["label_copy_columns"] is None
+
+
+@pytest.mark.parametrize("last_label", ["0", "1"])
+def test_label_copy_columns_need_two_classes_and_a_repeated_label(tmp_path, last_label):
+    header = ("id", "code", "label")
+    train = write_csv(tmp_path / "train.csv", [("1", "no", "0")], header)
+    code = "no" if last_label == "0" else "yes"
+    test = write_csv(tmp_path / "test.csv", [("2", code, last_label)], header)
+    report = check_split(train, test, "id", ["code"], label_column="label")
+    assert report["label_copy_columns"] == []
+
+
+def test_label_copy_columns_normalize_and_round_features_but_not_labels(tmp_path):
+    header = ("id", "word", "value", "label")
+    train = write_csv(
+        tmp_path / "train.csv", [("1", "Yes", "1.01", "A"), ("2", "No", "2", "a")], header
+    )
+    test = write_csv(tmp_path / "test.csv", [("3", " yes ", "1.02", "A")], header)
+    args = (train, test, "id", ["value", "word"])
+    assert check_split(*args, label_column="label")["label_copy_columns"] == []
+    normalized = check_split(*args, label_column="label", normalize_features=True)
+    assert normalized["label_copy_columns"] == ["word"]
+    rounded = check_split(*args, label_column="label", normalize_features=True, round_decimals=1)
+    assert rounded["label_copy_columns"] == ["value", "word"]
+
+
+def test_cli_label_copy_warning_is_informational_and_keeps_json_clean(tmp_path, capsys):
+    header = ("id", "code", "label")
+    train = write_csv(tmp_path / "train.csv", [("1", "yes", "1"), ("2", "no", "0")], header)
+    test = write_csv(tmp_path / "test.csv", [("3", "yes", "1")], header)
+    args = ["check-split", str(train), str(test), "--id-column", "id", "--features", "code"]
+    assert main(args) == 0
+    assert "Warning" not in capsys.readouterr().out
+    args.extend(["--label-column", "label"])
+    assert main([*args, "--require-new-ids"]) == 0
+    assert 'Warning: possible label copies in ["code"]' in capsys.readouterr().out
+    assert main([*args, "--require-new-features", "--json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["label_copy_columns"] == ["code"]
+    assert report["status"] == "FAIL"
+
+
 def test_label_distribution_reports_counts_and_rare_classes_missing_from_test(tmp_path):
     header = ("source_id", "feature", "label")
     train = write_csv(
